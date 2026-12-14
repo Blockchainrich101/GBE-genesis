@@ -84,7 +84,7 @@ The phases run in this order. A later phase runs only if the phase before it pas
 
 Phase 3 checks the heal after each fault case, and above all the heal after the full cut (2c). The full cut is the most important pattern, because that is where the two books can disagree.
 
-The fault patterns are decided (section 6). The run count per phase and case is 100 runs (proposed, pending Richard's confirmation). The patterns, the run count once confirmed, and the merge rule for "merged cleanly" are written down before phase 1 starts and are not changed after results are seen.
+The fault patterns are decided (section 6). The run count is confirmed: 100 runs per phase and per fault case, matching the 100-run local race (\`evidence/race-ab83197-20261214-1300\`) for comparability across both tests. The patterns, the run count, and the merge rule for "merged cleanly" are written down before phase 1 starts and are not changed after results are seen.
 
 ---
 
@@ -92,7 +92,7 @@ The fault patterns are decided (section 6). The run count per phase and case is 
 
 1. Record the sha256 of the writer and gate files used on machine 1, and of the peer program on machine 2.
 2. Confirm the wire is clean: no fault injection is active, and the confirmation is recorded.
-3. Run the baseline for 100 runs (proposed, pending Richard's confirmation). Each run seeds the target, has writers on both sides attempt compare-and-swap across the wire, and records the outcome.
+3. Run the baseline for 100 runs (confirmed; matches the 100-run local race, \`evidence/race-ab83197-20261214-1300\`, for comparability). Each run seeds the target, has writers on both sides attempt compare-and-swap across the wire, and records the outcome.
 4. Judge phase 1 against the criteria in section 8.1.
 5. Record the baseline result as specified in section 9.
 
@@ -111,7 +111,7 @@ Phase 2 runs only after a phase 1 PASS, using the same writer, gate and peer fil
 
 ### 6.1 Case 2a: packet drops
 - **Pattern (decided):** random loss at about 10 percent.
-- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- **Runs:** 100 runs (confirmed).
 - The wire drops packets between machine 1 and machine 2 at random, at about 10 percent.
 - Drops may hit write requests, decisions, or both.
 - A dropped request or decision must not cause a stale write to be accepted, and must not cause an accepted write to be lost.
@@ -119,14 +119,14 @@ Phase 2 runs only after a phase 1 PASS, using the same writer, gate and peer fil
 
 ### 6.2 Case 2b: packet reordering
 - **Pattern (decided):** reordering with jittery delay. The delay and jitter values are set at build time and recorded with the evidence.
-- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- **Runs:** 100 runs (confirmed).
 - The wire delivers packets in a different order from the order they were sent.
 - Reordering may deliver a later request before an earlier one, or a decision out of order.
 - The gate decides each compare-and-swap by the version it sees under the lock, never by arrival order or clock time.
 
 ### 6.3 Case 2c: full cut, then heal
 - **Pattern (decided):** a full cut of about 30 seconds, then the cut heals.
-- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- **Runs:** 100 runs (confirmed).
 - During the cut, no traffic passes between machine 1 and machine 2, and **both machines write during the cut**.
 - **The full cut is the most important pattern, because that is where the two books can disagree.** Machine 1 may accept writes to its target while machine 2 cannot reach it, and machine 2 may stage or hold writes of its own.
 - A write made during the cut that cannot reach the gate stays a held write. It is not treated as accepted or refused, and it is logged with its request ID.
@@ -232,7 +232,7 @@ Richard judges the final result. The test delivers the files and logs.
 
 ## 10. Procedure summary
 
-1. Write down: the run count, 100 runs (proposed, pending Richard's confirmation); the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 14).
+1. Write down: the run count, confirmed at 100 runs per phase and per fault case; the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 14).
 2. Record sha256 of the writer, gate and peer files.
 3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
 4. Run phase 2a (drops). Judge it (8.2).
@@ -284,7 +284,7 @@ No results. The partition test has not been built or run. Unverified items are l
 
 ## 14. Open items
 
-1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count: 100 runs per phase and case, proposed, pending Richard's confirmation (sections 4, 5 and 6).
+1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count (confirmed): 100 runs per phase and per fault case, matching the 100-run local race (\`evidence/race-ab83197-20261214-1300\`) for comparability across both tests (sections 4, 5 and 6).
 2. The merge rule used to decide "merged cleanly".
 3. *Decided:* machine 1 (writer and gate) is the HP, and machine 2 (far-end peer) is the Lenovo (section 2).
 4. *Decided:* fault injection is preferred on a Linux box between the two machines running netem, with Clumsy as the fallback on pure Windows. Nothing is built (section 6).
