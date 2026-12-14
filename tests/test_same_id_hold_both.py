@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 # Usage: python tests/test_same_id_hold_both.py      (exit 0 = PASS, non-zero = FAIL)
 """Rule-five test: same task ID, different payload -> hold BOTH, flag Richard,
-hash match decides, no sender confirmation.
+hash match is recommend-only, no sender confirmation.
 
 Drives tests/hash_check.py through its CLI (subprocess) with a temp ledger and
 temp state file; never reads or writes repo data files. Standard library only.
 
-Two cases (different TEXT, different COMMIT) x two arrival orders (A then B,
-B then A) x trusted-hash situations (none / hash of A / hash of B). A scenario is
-a case+trust combination and both its arrival orders are run.
+Cases: different TEXT, different COMMIT (identical text). Each is run with both
+arrival orders (A then B, B then A) and with no trusted hash / the hash of A /
+the hash of B in the ledger. After both copies arrived, both are checked again
+(inside the settle window) so each copy's own result is seen.
 
-Checks per scenario:
-  (a) neither payload is ACCEPTED, both end HELD, nothing in state["accepted"]
-  (b) an explicit flag/record that Richard (a human) must decide for that ID
-  (c) hash match reported as tiebreaker/recommended winner (when a trusted hash
-      exists) and the per-payload outcome is identical in both arrival orders
-  (d) nothing asks the sender to confirm
-The old behaviour (second copy held/flagged while the first stands, or a payload
-accepted outright) fails (a). The checks look at what hash_check.py actually
-emits (CLI JSON, stderr, state file); they are not loosened to fit the code.
+Pass only if ALL hold (per scenario and order unless noted):
+  (a) neither copy is ever ACCEPTED (any run), both end HELD, state["accepted"] is empty
+  (b) both copies are flagged: result flag == FLAGGED_FOR_RICHARD and
+      needs_decision == "Richard", and state["conflicts"][ID] says the same and lists both hashes
+  (c) the copy whose hash matches the trusted hash is only RECOMMENDED: recommended == that
+      hash, recommended_applied is false, this_copy_recommended is true for that copy only
+      (no recommendation when no trusted hash)
+  (d) no sender confirmation is asked for (no "confirm" anywhere in the tool's output/state)
+  (e) per case: "hash_check.py hash" gives different hashes for the two copies (commit-only
+      differences included) and equals SHA-256 of header line + LF + body
+  (f) the final observable result is identical in both arrival orders
+The old behaviour (second copy held while the first stands, or one payload accepted
+outright, or a body-only hash that cannot see a commit change) fails (a), (b), (c) or (e).
+The checks assert what hash_check.py actually emits; they are not loosened to fit it.
 """
 import hashlib
 import json
@@ -32,9 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HASH_CHECK = os.path.join(HERE, "hash_check.py")
 T0 = 1_000_000.0
 TASK_ID = "#77"
-
-FLAG_RE = re.compile(r"richard|human|needs?[_ -]?decision|decision|escalat", re.I)
-TIE_RE = re.compile(r"tie[_ -]?break|recommend|winner", re.I)
+FLAG = "FLAGGED_FOR_RICHARD"
 CONFIRM_RE = re.compile(r"confirm", re.I)
 
 
@@ -43,8 +47,9 @@ def msg(commit, body):
     return hdr.encode("utf-8") + b"\n" + body
 
 
-def sha(body):
-    return hashlib.sha256(body).hexdigest()
+def expected_hash(m):
+    """SHA-256 of header line + LF + body (messages here use an LF line ending)."""
+    return hashlib.sha256(m).hexdigest()
 
 
 def run_cli(args, cwd):
@@ -58,142 +63,109 @@ def run_cli(args, cwd):
     return p.returncode, res, out, err
 
 
-def walk(obj, key=None):
-    """Yield (key, value) for every dict entry and (None, value) for list items."""
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            yield k, v
-            for x in walk(v, k):
-                yield x
-    elif isinstance(obj, list):
-        for v in obj:
-            yield None, v
-            for x in walk(v, key):
-                yield x
-
-
-def records(obj, rx):
-    """Subtrees (as text) whose key or string value matches rx."""
-    found = []
-    for k, v in walk(obj):
-        if k is not None and rx.search(str(k)):
-            found.append("%s=%s" % (k, json.dumps(v)))
-        elif isinstance(v, str) and rx.search(v):
-            found.append("%s=%s" % (k, v))
-    return found
-
-
-def run_scenario(name, msg_a, msg_b, trust_body, order, tmp):
-    """Run one arrival order. Returns dict of observations."""
+def run_order(ma, mb, trust_hash, order, tmp):
     d = tempfile.mkdtemp(prefix="sc_", dir=tmp)
-    fa, fb = os.path.join(d, "A.msg"), os.path.join(d, "B.msg")
-    for path, data in ((fa, msg_a), (fb, msg_b)):
-        with open(path, "wb") as fh:
+    files = {"A": os.path.join(d, "A.msg"), "B": os.path.join(d, "B.msg")}
+    for k, data in (("A", ma), ("B", mb)):
+        with open(files[k], "wb") as fh:
             fh.write(data)
     ledger, state = os.path.join(d, "ledger.json"), os.path.join(d, "state.json")
-    trusted = {} if trust_body is None else {TASK_ID: sha(trust_body)}
     with open(ledger, "w") as fh:
-        json.dump({"trusted_hashes": trusted}, fh)
-    files = {"A": fa, "B": fb}
-    obs = {"runs": [], "stderr": ""}
-    for i, which in enumerate(order):
+        json.dump({"trusted_hashes": {} if trust_hash is None else {TASK_ID: trust_hash}}, fh)
+    runs = []
+    # arrival runs, then a re-check of both copies, all inside the 30 s window
+    for i, which in enumerate(list(order) + list(order)):
         code, res, out, err = run_cli(
             ["check", files[which], "--ledger", ledger, "--ledger-trust", "disk",
              "--state", state, "--now", str(T0 + i), "--timeout", "30"], d)
-        obs["runs"].append({"which": which, "code": code, "res": res, "out": out})
-        obs["stderr"] += err
+        runs.append({"which": which, "code": code, "res": res or {}, "out": out, "err": err,
+                     "phase": "arrival" if i < len(order) else "recheck"})
     with open(state) as fh:
-        obs["state"] = json.load(fh)
-    return obs
-
-
-def evaluate(obs, hashes, trusted_hash):
-    """Return dict of check name -> (ok, detail) for one arrival order."""
-    runs = obs["runs"]
-    out = {}
-    statuses = {r["which"]: (r["res"] or {}).get("status", "NO_JSON(exit %s)" % r["code"]) for r in runs}
-    accepted_state = obs["state"].get("accepted", {})
-    held_state = obs["state"].get("held", {}).get(TASK_ID, {})
-    held_hashes = set(held_state)
-    both_held_status = all(s == "HELD" for s in statuses.values())
-    # (a) neither accepted, both held
-    a_ok = both_held_status and not accepted_state
-    out["a"] = (a_ok, "statuses=%s accepted_in_state=%s" % (statuses, bool(accepted_state)))
-    # evidence for (b)/(c)/(d): what the second message's run and the state say, minus
-    # fields that merely echo inputs.
-    last = dict(runs[-1]["res"] or {})
-    for k in ("ledger", "payload_sha256", "trusted_sha256", "task_id", "status", "reason", "last_accepted", "ledger_trusted"):
-        last.pop(k, None)
-    state_extra = {k: v for k, v in obs["state"].items() if k not in ("held", "accepted", "expired")}
-    evidence = {"result_extra": last, "state_extra": state_extra}
-    # include a flag a future version might put inside held/ or the reason text
-    reasons = [(r["res"] or {}).get("reason", "") for r in runs]
-    flag_recs = records(evidence, FLAG_RE) + [x for x in reasons if FLAG_RE.search(x)]
-    out["b"] = (bool(flag_recs), "flag records: %s" % (flag_recs or "none (no Richard/human-decision flag emitted)"))
-    tie_recs = records(evidence, TIE_RE) + [x for x in reasons if TIE_RE.search(x)]
-    if trusted_hash:
-        tie_ok = any(trusted_hash in t for t in tie_recs)
-        out["c_tie"] = (tie_ok, "tiebreaker/winner records naming trusted hash: %s" % (tie_recs or "none"))
-    else:
-        out["c_tie"] = (True, "no trusted hash: nothing to break the tie with (n/a)")
-    # (d) no sender confirmation anywhere in what the tool said
-    blob = "\n".join([obs["stderr"]] + [r["out"] for r in runs] + [json.dumps(obs["state"])])
-    blob = re.sub(re.escape(tempfile.gettempdir()) + r"\S*", "", blob)
-    conf = CONFIRM_RE.findall(blob)
-    out["d"] = (not conf, "mentions of 'confirm': %d" % len(conf))
-    out["_statuses"] = (True, statuses)
-    return out
+        st = json.load(fh)
+    return runs, st
 
 
 def main():
-    results = []   # (label, ok, detail)
+    results = []
 
     def rec(label, ok, detail):
         results.append((label, ok))
         print("  [%s] %s -- %s" % ("PASS" if ok else "FAIL", label, detail))
 
-    text_a = msg("commit abc123", b"findings: version A\r\nline two\r\n")
-    text_b = msg("commit abc123", b"findings: version B (different text)\r\n")
-    cm_a = msg("commit abc123", b"findings: same text\r\n")
-    cm_b = msg("commit def456", b"findings: same text\r\n")
-
-    def body(m):
-        return m.split(b"\n", 1)[1]
-
-    cases = [
-        ("different text", text_a, text_b),
-        ("different commit", cm_a, cm_b),
-    ]
     if not os.path.exists(HASH_CHECK):
         print("FAIL: %s not found" % HASH_CHECK)
         return 2
+
+    cases = [
+        ("different text", msg("commit abc123", b"findings: version A\r\nline two\r\n"),
+         msg("commit abc123", b"findings: version B (different text)\r\n")),
+        ("different commit", msg("commit abc123", b"findings: same text\r\n"),
+         msg("commit def456", b"findings: same text\r\n")),
+    ]
     with tempfile.TemporaryDirectory(prefix="same_id_hold_both_") as tmp:
         for cname, ma, mb in cases:
-            ha, hb = sha(body(ma)), sha(body(mb))
-            trusts = [("no trusted hash", None), ("trusted = A's payload hash", body(ma))]
-            if ha != hb:
-                trusts.append(("trusted = B's payload hash", body(mb)))
-            for tname, tbody in trusts:
-                title = "case '%s' / %s" % (cname, tname)
+            ha, hb = expected_hash(ma), expected_hash(mb)
+            name = {ha: "A", hb: "B"}
+            print("\n##### case: %s   (A=%s  B=%s)" % (cname, ha[:12], hb[:12]))
+            # (e) hash command
+            got = []
+            for k, m in (("A", ma), ("B", mb)):
+                f = os.path.join(tmp, "h_%s_%s.msg" % (cname.replace(" ", "_"), k))
+                with open(f, "wb") as fh:
+                    fh.write(m)
+                code, _, out, err = run_cli(["hash", f], tmp)
+                got.append(out.strip() if code == 0 else "exit %s" % code)
+            rec("%s | (e) 'hash' of A and B differ" % cname, got[0] != got[1], "A=%s B=%s" % (got[0][:12], got[1][:12]))
+            rec("%s | (e) 'hash' = SHA-256(header line + LF + body)" % cname, got == [ha, hb],
+                "expected %s / %s" % (ha[:12], hb[:12]))
+            for tname, thash in (("no trusted hash", None), ("trusted = A", ha), ("trusted = B", hb)):
+                title = "%s / %s" % (cname, tname)
                 print("\n== %s ==" % title)
-                if ha == hb:
-                    print("  note: payload bytes are identical, so both messages have the same payload hash %s; "
-                          "only the header commit differs" % ha[:12])
-                trusted_hash = sha(tbody) if tbody is not None else None
-                per_order = {}
+                finals = {}
                 for order in ("AB", "BA"):
-                    obs = run_scenario(cname, ma, mb, tbody, order, tmp)
-                    per_order[order] = evaluate(obs, (ha, hb), trusted_hash)
-                    print(" order %s arrival: statuses=%s" % (order, per_order[order]["_statuses"][1]))
-                    for key, label in (("a", "(a) neither accepted, both held"),
-                                       ("b", "(b) flagged for Richard's decision"),
-                                       ("c_tie", "(c1) hash match reported as tiebreaker/winner"),
-                                       ("d", "(d) no sender confirmation asked")):
-                        ok, detail = per_order[order][key]
-                        rec("%s | %s | order %s" % (title, label, order), ok, detail)
-                s_ab, s_ba = per_order["AB"]["_statuses"][1], per_order["BA"]["_statuses"][1]
-                rec("%s | (c2) same per-payload outcome in both arrival orders" % title,
-                    s_ab == s_ba, "A,B order: %s ; B,A order: %s" % (s_ab, s_ba))
+                    runs, st = run_order(ma, mb, thash, order, tmp)
+                    tag = "%s | order %s" % (title, order)
+                    statuses = [(r["which"], r["phase"], r["res"].get("status", "NO_JSON(exit %s)" % r["code"])) for r in runs]
+                    print(" order %s: %s" % (order, statuses))
+                    rech = {r["which"]: r["res"] for r in runs if r["phase"] == "recheck"}
+                    conf = st.get("conflicts", {}).get(TASK_ID, {})
+                    # (a)
+                    never_acc = all(s != "ACCEPTED" for _, _, s in statuses)
+                    both_held = all(rech.get(k, {}).get("status") == "HELD" for k in "AB")
+                    rec("%s | (a) neither ever ACCEPTED, both end HELD, nothing in state['accepted']" % tag,
+                        never_acc and both_held and not st.get("accepted"),
+                        "statuses=%s accepted_in_state=%s" % (statuses, st.get("accepted")))
+                    # (b)
+                    flagged = all(rech.get(k, {}).get("flag") == FLAG and rech.get(k, {}).get("needs_decision") == "Richard"
+                                  for k in "AB")
+                    state_flag = (conf.get("flag") == FLAG and conf.get("needs_decision") == "Richard"
+                                  and sorted(conf.get("hashes", [])) == sorted([ha, hb]))
+                    rec("%s | (b) both copies flagged for Richard in output and state" % tag, flagged and state_flag,
+                        "output flags=%s state conflict=%s" % ({k: rech.get(k, {}).get("flag") for k in "AB"},
+                                                                {k: conf.get(k) for k in ("flag", "needs_decision")} or None))
+                    # (c)
+                    want = thash
+                    c_ok = (conf.get("recommended") == want and conf.get("recommended_applied") is False
+                            and all(rech.get(k, {}).get("recommended") == want
+                                    and rech.get(k, {}).get("recommended_applied") is False for k in "AB")
+                            and all(rech.get(k, {}).get("this_copy_recommended") is (want == h)
+                                    for k, h in (("A", ha), ("B", hb))))
+                    rec("%s | (c) hash match only RECOMMENDED (%s), never applied" % (tag, name.get(want, "none")), c_ok,
+                        "recommended=%s applied=%s per-copy=%s" % (
+                            name.get(conf.get("recommended"), conf.get("recommended")), conf.get("recommended_applied"),
+                            {k: rech.get(k, {}).get("this_copy_recommended") for k in "AB"}))
+                    # (d)
+                    blob = "\n".join([r["out"] + r["err"] for r in runs] + [json.dumps(st)])
+                    blob = re.sub(re.escape(tmp) + r"\S*", "", blob)
+                    n = len(CONFIRM_RE.findall(blob))
+                    rec("%s | (d) no sender confirmation asked" % tag, n == 0, "mentions of 'confirm': %d" % n)
+                    finals[order] = {"statuses": {k: rech.get(k, {}).get("status") for k in "AB"},
+                                     "flags": {k: rech.get(k, {}).get("flag") for k in "AB"},
+                                     "conflict": conf, "held": sorted(st.get("held", {}).get(TASK_ID, {})),
+                                     "accepted": st.get("accepted")}
+                rec("%s | (f) identical outcome in both arrival orders" % title, finals["AB"] == finals["BA"],
+                    "AB=%s BA=%s" % (finals["AB"]["statuses"], finals["BA"]["statuses"])
+                    if finals["AB"] == finals["BA"] else "AB=%s BA=%s" % (finals["AB"], finals["BA"]))
 
     failed = [label for label, ok in results if not ok]
     print("\n==== SUMMARY: %d checks, %d passed, %d failed ====" % (len(results), len(results) - len(failed), len(failed)))

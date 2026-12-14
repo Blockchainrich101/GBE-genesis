@@ -15,10 +15,15 @@
 #     a trailing newline, no BOM removal. A payload that begins with CR keeps it.
 #   * HASH = SHA-256 over the PAYLOAD BODY bytes only. The header line and its
 #     line ending are excluded. Output is lowercase hex.
+#     [superseded 2026-12-14: the hash now covers the header line AND the body together
+#      (see "REVISION 2026-12-14" below). The body-only definition above is kept as the
+#      audit trail of what this script did before that date.]
 #   * No LF in the message at all -> there is no separator, so the payload is
 #     undefined -> FLAGGED_MALFORMED_HEADER.
 #   * Writers must record the trusted hash the same way: SHA-256 of the bytes
 #     after the header line's LF, raw.
+#     [superseded 2026-12-14: writers must now record SHA-256 of the WHOLE message
+#      (canonical header line + LF + body, defined below), e.g. via "hash_check.py hash FILE".]
 #
 # HEADER: the header line (UTF-8 decoded, strict) split on "|" must give exactly
 #   five non-empty fields:
@@ -26,9 +31,40 @@
 #   Otherwise -> FLAGGED_MALFORMED_HEADER.
 #
 # STATUSES: ACCEPTED, HELD, FLAGGED_MISMATCH, FLAGGED_MALFORMED_HEADER, EXPIRED.
+#   [added 2026-12-14: FLAGGED_FOR_RICHARD is not a new status; it is a flag carried on HELD
+#    results (result key "flag", plus "needs_decision": "Richard") and recorded in the state
+#    file under "conflicts". See "REVISION 2026-12-14" below.]
 #
 # This script was self-tested only on in-memory synthetic fixtures.
 # It has NOT been run against live messages.
+#
+# REVISION 2026-12-14 (Richard's follow-up; rule five of tests/task_template.txt at 73902c7)
+#   AUDIT NOTE: before this revision this file contained NO sender-confirmation comments or
+#   code (the only "sender" text is the header field name "sender -> recipient"). No comment
+#   or docstring line has been deleted in this revision; superseded lines stay in place with
+#   a dated "superseded 2026-12-14" note beside them.
+#   1. WHAT IS HASHED (exact bytes). SHA-256 over the WHOLE MESSAGE:
+#        hash input = HEADER LINE bytes (all five fields, the commit field included; a single
+#                     CR that is part of a CRLF line ending removed) + 0x0A + PAYLOAD BODY bytes
+#                     exactly as received (no trimming, no newline translation, no BOM removal).
+#      For a message that uses an LF line ending this is exactly the file's bytes
+#      ("sha256sum FILE" gives the same value). Only a CRLF header line ending is normalised
+#      to LF (the old "CRLF tolerated as a line ending only" rule is kept). So two messages
+#      with identical text but different commits (or any different header field) now have
+#      different hashes. "hash" and the trusted-hash ledger use this same value.
+#   2. HASH MATCH IS RECOMMEND-ONLY. If one task ID has copies with different whole-message
+#      hashes, EVERY copy stays HELD and none is ever ACCEPTED or applied; all are flagged for
+#      Richard's decision (flag FLAGGED_FOR_RICHARD, needs_decision "Richard"). A copy whose hash
+#      equals the trusted hash is only RECORDED as "recommended" (naming the hash), still not
+#      applied. Arrival order and clock time never decide anything.
+#   3. LONE MESSAGE (no conflict seen): unchanged except for a settle window. No trusted hash ->
+#      HELD, then EXPIRED after --timeout (as before). Trusted hash differs -> FLAGGED_MISMATCH
+#      (as before). Trusted hash matches -> previously ACCEPTED at once; now HELD (recommended)
+#      for the --timeout window, and ACCEPTED only when it is checked again after that window and
+#      no differing copy of the same ID has appeared. Reason: accepting at first sight would
+#      bless whichever copy arrived first, which rule five/six forbid. Old behaviour: --timeout 0.
+#   4. COMPATIBILITY: trusted hashes recorded over the body only no longer match. The committed
+#      tests/trusted_hashes.json was empty ({"trusted_hashes": {}}), so nothing is invalidated.
 # ============================================================================
 """GBE payload hash check.
 
@@ -42,6 +78,8 @@ message = header line + separator + payload body.
 * The payload body is every byte after that first LF, exactly as received:
   no newline normalization, no trimming, no trailing-newline stripping.
 * SHA-256 is computed over the payload body bytes only; header excluded.
+  [superseded 2026-12-14: SHA-256 is now computed over the whole message: the header line
+  (five fields, commit included; a CRLF line ending's CR removed) + LF + the payload body, raw.]
 * No LF at all -> FLAGGED_MALFORMED_HEADER (payload cannot be located).
 
 Header
@@ -57,6 +95,8 @@ Default ledger: tests/trusted_hashes.json, i.e. "trusted_hashes.json" in the
 same directory as this script (resolved from the script's own location, not
 the current directory). Override with --ledger PATH.
 JSON object:  {"trusted_hashes": {"#14": "<64 hex sha256 of payload body>"}}
+  [superseded 2026-12-14: the value is the 64-hex SHA-256 of the WHOLE message (header line + LF +
+  body, see above); a body-only hash recorded earlier will not match. The file format is unchanged.]
 The committed tests/trusted_hashes.json starts as {"trusted_hashes": {}}.
 A missing ledger file, or a ledger that is "{}", means "no trusted hashes
 recorded" (everything holds).
@@ -90,6 +130,12 @@ State file (--state, optional but needed across runs)
 JSON: {"held": {"<task id>": {"<payload sha256>": <first_held_epoch>}},
        "accepted": {"<task id>": {"payload_sha256": "...", "commit": "..."}},
        "expired": {"<task id>": ["<payload sha256>", ...]}}
+  [added 2026-12-14: the hashes in "held", "accepted" and "expired" are whole-message hashes (the
+  accepted record key is "message_sha256"; the old key "payload_sha256" is no longer written).
+  New keys: "copies": {"<task id>": {"<message sha256>": {"commit": ..., "first_seen": epoch}}} and
+  "conflicts": {"<task id>": {"flag": "FLAGGED_FOR_RICHARD", "needs_decision": "Richard",
+  "hashes": [...], "commits": {...}, "recommended": "<hash>"|null, "recommended_applied": false,
+  "tiebreaker": "hash match"|null, "accepted_before_conflict": "<hash>"|null}}]
 Without --state, state lives only for this process.
 
 Rules
@@ -104,12 +150,34 @@ Rules
   The timeout only expires holds; it is never a tiebreaker.
   A hold only expires when the message is checked again; the script does not
   run a timer by itself.
+  [superseded 2026-12-14 for the trusted-hash case: a lone copy whose hash matches the trusted hash
+  is no longer accepted at first sight; see the 2026-12-14 rules below. A conflicting ID is never
+  expired: its flag stays until Richard decides.]
 * Trusted hash present: payload hash == trusted -> ACCEPTED (recorded as the
   last accepted record for that ID). Payload hash != trusted ->
   FLAGGED_MISMATCH, not applied; the last accepted record is kept unchanged.
   Clock and arrival order never decide anything.
+  [superseded 2026-12-14: hash == trusted is no longer applied at once, and a differing copy of the
+  same ID is no longer judged one message at a time; see the 2026-12-14 rules below.]
 * Same payload re-delivered with the same ID is judged the same way (hash
   match), so duplicates are idempotent.
+
+Rules revised 2026-12-14 (these override the bullets above where they differ)
+-----------------------------------------------------------------------------
+* Deciding hash = SHA-256 of the whole message: header line (commit field included, CRLF's CR
+  removed) + LF + body, raw. Identical text with a different commit is a different message.
+* Same task ID, different whole-message hashes ("conflict"): ALL copies are HELD; none is ever
+  ACCEPTED or applied. Each result carries "flag": "FLAGGED_FOR_RICHARD" and
+  "needs_decision": "Richard", and the state file records the conflict under "conflicts".
+  If a copy's hash equals the trusted hash it is recorded as "recommended" (naming the hash) with
+  "recommended_applied": false; hash match is recommend-only. No trusted hash -> no recommendation.
+  Arrival order and clock time never matter; the outcome is the same in either order. Conflict
+  holds do not expire. Nothing asks anyone else to confirm; the decision is Richard's.
+* Lone message (no differing copy seen): no trusted hash -> HELD, EXPIRED after --timeout; hash
+  differs from trusted -> FLAGGED_MISMATCH; hash equals trusted -> HELD (recommended) for the
+  --timeout window, then ACCEPTED on the next check if no differing copy appeared (--timeout 0
+  accepts immediately). A differing copy arriving after such an ACCEPTED is held and flagged, and
+  the conflict record notes "accepted_before_conflict"; the earlier acceptance is not undone.
 
 CLI
 ---
@@ -120,6 +188,7 @@ CLI
   python3 hash_check.py hash MESSAGE_FILE        (print payload SHA-256 only)
   python3 hash_check.py --self-test              (in-memory synthetic fixtures)
 Exit code: 0 ACCEPTED, 1 HELD, 2 FLAGGED_* or EXPIRED, 3 usage/IO/ledger error.
+  [added 2026-12-14: a HELD copy that is part of a conflict also exits 1; read the "flag" field.]
 """
 import argparse
 import hashlib
@@ -141,6 +210,11 @@ EXPIRED = "EXPIRED"
 
 EXIT = {ACCEPTED: 0, HELD: 1, FLAGGED_MISMATCH: 2, FLAGGED_MALFORMED_HEADER: 2, EXPIRED: 2}
 
+# Added 2026-12-14: flag carried on HELD results (and in state["conflicts"]) when one task ID has
+# copies with different whole-message hashes. Not a status; exit code stays that of HELD (1).
+FLAG_FOR_RICHARD = "FLAGGED_FOR_RICHARD"
+NEEDS_DECISION = "Richard"
+
 
 class LedgerError(Exception):
     pass
@@ -158,7 +232,20 @@ def split_message(data: bytes):
 
 
 def payload_sha256(payload: bytes) -> str:
+    # Since 2026-12-14 this body-only hash is informational only (printed as "payload_sha256");
+    # decisions use message_sha256() below.
     return hashlib.sha256(payload).hexdigest()
+
+
+def message_sha256(data: bytes) -> str:
+    """Added 2026-12-14. SHA-256 over the WHOLE message: header line bytes (all five fields,
+    commit included; a single CR that is part of a CRLF line ending removed) + 0x0A + payload
+    body bytes exactly as received. For an LF-terminated header this equals sha256 of the raw
+    file. Returns None if there is no LF (no header/body split is possible)."""
+    header, payload = split_message(data)
+    if header is None:
+        return None
+    return hashlib.sha256(header + b"\n" + payload).hexdigest()
 
 
 def parse_header(header: bytes):
@@ -256,14 +343,15 @@ def ledger_trust(path, mode="auto"):
 
 
 def empty_state():
-    return {"held": {}, "accepted": {}, "expired": {}}
+    # 2026-12-14: added "copies" and "conflicts" (see docstring); old state files still load.
+    return {"held": {}, "accepted": {}, "expired": {}, "copies": {}, "conflicts": {}}
 
 
 def load_state(path):
     if path and os.path.exists(path):
         with open(path, "r", encoding="utf-8") as fh:
             st = json.load(fh)
-        for k in ("held", "accepted", "expired"):
+        for k in ("held", "accepted", "expired", "copies", "conflicts"):
             st.setdefault(k, {})
         return st
     return empty_state()
@@ -280,8 +368,11 @@ def save_state(path, st):
 
 def check(data: bytes, ledger: dict, state: dict, now: float, timeout: float = DEFAULT_TIMEOUT):
     """Judge one message. Mutates state. Returns a result dict."""
-    res = {"status": None, "task_id": None, "payload_sha256": None, "trusted_sha256": None,
-           "reason": "", "last_accepted": None}
+    # REVISED 2026-12-14 (see "REVISION 2026-12-14" at the top): the deciding hash is the
+    # WHOLE-MESSAGE hash; a task ID with copies of different hashes is a conflict: every copy is
+    # HELD, flagged for Richard, and a trusted-hash match is only RECOMMENDED, never applied.
+    res = {"status": None, "task_id": None, "message_sha256": None, "payload_sha256": None,
+           "trusted_sha256": None, "reason": "", "last_accepted": None}
     header, payload = split_message(data)
     if header is None:
         res.update(status=FLAGGED_MALFORMED_HEADER, reason="no LF separator; payload cannot be located")
@@ -290,52 +381,128 @@ def check(data: bytes, ledger: dict, state: dict, now: float, timeout: float = D
     if err:
         res.update(status=FLAGGED_MALFORMED_HEADER, reason=err)
         return res
-    ph = payload_sha256(payload)
-    res.update(task_id=task_id, payload_sha256=ph, last_accepted=state["accepted"].get(task_id))
+    ph = payload_sha256(payload)      # body only; informational since 2026-12-14
+    mh = message_sha256(data)         # deciding hash since 2026-12-14
+    for k in ("held", "accepted", "expired", "copies", "conflicts"):
+        state.setdefault(k, {})
+    res.update(task_id=task_id, message_sha256=mh, payload_sha256=ph, last_accepted=state["accepted"].get(task_id))
+    trusted = ledger.get(task_id)
+    res["trusted_sha256"] = trusted
 
-    if ph in state["expired"].get(task_id, []):
-        res.update(status=EXPIRED, reason="this payload already expired while held; never accepted")
+    # Remember every distinct whole-message hash seen for this ID, in whatever order it arrives.
+    copies = state["copies"].setdefault(task_id, {})
+    copies.setdefault(mh, {"commit": commit, "first_seen": now})
+
+    if mh in state["expired"].get(task_id, []):
+        res.update(status=EXPIRED, reason="this message already expired while held; never accepted")
         return res
 
-    trusted = ledger.get(task_id)
+    expired = state["expired"].get(task_id, [])
+    live = [h for h in copies if h not in expired]
+    acc = state["accepted"].get(task_id)
+    acc_hash = acc.get("message_sha256") if isinstance(acc, dict) else None
+    conflict = (any(h != mh for h in live)
+                or (acc_hash is not None and acc_hash != mh)
+                or task_id in state["conflicts"])
+
+    if not conflict and acc_hash == mh:
+        res.update(status=ACCEPTED, reason="same message already accepted (idempotent)")
+        return res
+
+    if conflict:
+        # Same task ID, different whole-message hashes: hold everything, flag Richard, recommend only.
+        holds = state["held"].setdefault(task_id, {})
+        for h in live:
+            if h != acc_hash:
+                holds.setdefault(h, copies[h]["first_seen"])
+        hashes = sorted(set(live) | ({acc_hash} if acc_hash else set()))
+        prev = state["conflicts"].get(task_id, {})
+        recommended = trusted if trusted in hashes else prev.get("recommended")
+        commits = {h: (copies.get(h) or {}).get("commit") for h in hashes}
+        if acc_hash and commits.get(acc_hash) is None:
+            commits[acc_hash] = acc.get("commit")
+        state["conflicts"][task_id] = {
+            "flag": FLAG_FOR_RICHARD, "needs_decision": NEEDS_DECISION, "task_id": task_id,
+            "hashes": hashes, "commits": commits, "recommended": recommended,
+            "recommended_applied": False, "tiebreaker": "hash match" if recommended else None,
+            "accepted_before_conflict": acc_hash}
+        if recommended:
+            why = ("hash match with the trusted hash RECOMMENDS copy %s (recommend-only; not applied)" % recommended)
+        else:
+            why = "no copy matches a trusted hash; no recommendation"
+        res.update(status=ACCEPTED if mh == acc_hash else HELD,
+                   flag=FLAG_FOR_RICHARD, needs_decision=NEEDS_DECISION,
+                   conflict_hashes=hashes, recommended=recommended, recommended_applied=False,
+                   this_copy_recommended=(recommended == mh),
+                   tiebreaker="hash match" if recommended else None,
+                   reason=("same task ID %s with different whole-message hashes: all copies HELD, none applied; "
+                           "flagged for Richard's decision; %s" % (task_id, why))
+                   + ("; this copy was already accepted before the conflicting copy arrived" if mh == acc_hash else ""))
+        return res
+
     if trusted is None:
         holds = state["held"].setdefault(task_id, {})
-        first = holds.setdefault(ph, now)
+        first = holds.setdefault(mh, now)
         waited = now - first
         if waited >= timeout:
-            del holds[ph]
+            del holds[mh]
             if not holds:
                 del state["held"][task_id]
-            state["expired"].setdefault(task_id, []).append(ph)
+            state["expired"].setdefault(task_id, []).append(mh)
             res.update(status=EXPIRED, reason="no trusted hash after %.0f s (timeout %.0f s)" % (waited, timeout))
         else:
             res.update(status=HELD, reason="no trusted hash recorded for %s yet; held %.0f s of %.0f s"
                        % (task_id, waited, timeout))
         return res
 
-    res["trusted_sha256"] = trusted
     # Trusted hash exists: any hold for this payload is resolved.
-    holds = state["held"].get(task_id)
-    if holds and ph in holds:
-        del holds[ph]
-        if not holds:
-            del state["held"][task_id]
-
-    if ph == trusted:
-        state["accepted"][task_id] = {"payload_sha256": ph, "commit": commit}
-        res.update(status=ACCEPTED, reason="payload hash matches trusted hash", last_accepted=state["accepted"][task_id])
-    else:
+    # (2026-12-14: for a MATCHING lone copy the hold is kept for the settle window instead; see below.)
+    if mh != trusted:
+        holds = state["held"].get(task_id)
+        if holds and mh in holds:
+            del holds[mh]
+            if not holds:
+                del state["held"][task_id]
         res.update(status=FLAGGED_MISMATCH,
-                   reason="payload hash does not match trusted hash; not applied; last accepted record kept")
+                   reason="message hash does not match trusted hash; not applied; last accepted record kept")
+        return res
+
+    # Lone copy whose whole-message hash matches the trusted hash. It is held for the --timeout
+    # settle window so that a differing copy of the same ID can still arrive and make this a
+    # conflict (otherwise arrival order would decide). Accepted only when checked again after it.
+    holds = state["held"].setdefault(task_id, {})
+    first = holds.setdefault(mh, now)
+    waited = now - first
+    if waited < timeout:
+        res.update(status=HELD, recommended=mh, recommended_applied=False,
+                   reason="message hash matches trusted hash (recommended); held %.0f s of %.0f s settle window "
+                          "so a differing copy of %s can still arrive; not applied yet" % (waited, timeout, task_id))
+        return res
+    del holds[mh]
+    if not holds:
+        del state["held"][task_id]
+    state["accepted"][task_id] = {"message_sha256": mh, "commit": commit}
+    res.update(status=ACCEPTED, reason="message hash matches trusted hash; no differing copy seen in the settle window",
+               last_accepted=state["accepted"][task_id])
     return res
 
 
 # ---------------------------------------------------------------- self-test
+def settled_status(msg, lg, t0):
+    """Added 2026-12-14. Status a caller ends up with for a lone message: ACCEPTED if it is accepted
+    when checked again after the settle window, otherwise the status at first sight."""
+    st = empty_state()
+    first = check(msg, lg, st, t0)["status"]
+    later = check(msg, lg, st, t0 + DEFAULT_TIMEOUT)["status"]
+    return ACCEPTED if later == ACCEPTED else first
+
+
 def self_test() -> int:
     H = b"#14 | Lenovo \xe2\x86\x92 Claude | commit abc123 | task: review | need: findings only"
     P_GOOD = b"findings: line one\r\nline two\r\n"      # CRLF payload, kept raw
     P_BAD = b"findings: line one\nline two\n"           # same text, LF only -> different bytes
     g = payload_sha256(P_GOOD)
+    gm = message_sha256(H + b"\n" + P_GOOD)   # added 2026-12-14: whole-message hash = the deciding/trusted hash
     results = []
 
     def expect(name, got, want):
@@ -354,29 +521,44 @@ def self_test() -> int:
     expect("header bytes excluded from hash", payload_sha256(split_message(b"other|h|e|a|d\n" + P_GOOD)[1]) == g, True)
     expect("no LF -> no split", split_message(H), (None, None))
 
-    ledger = {"#14": g}
+    # superseded 2026-12-14: was  ledger = {"#14": g}  (body-only hash). The ledger now holds the whole-message hash.
+    ledger = {"#14": gm}
     t0 = 1_000_000.0
 
+    # --- 2026-12-14 rewrite of the next block. Old expectations (kept here as the audit trail):
+    #   "match -> ACCEPTED" at t0; "accepted record stored" == payload_sha256 g;
+    #   "same payload again -> ACCEPTED (idempotent)"; "same ID, different payload -> FLAGGED_MISMATCH";
+    #   "mismatch keeps last accepted record".
+    # New behaviour: a lone match is HELD for the settle window then ACCEPTED; a differing copy of the
+    # same ID is HELD and flagged for Richard (the earlier acceptance is kept and noted).
     st = empty_state()
-    expect("match -> ACCEPTED", check(H + b"\r\n" + P_GOOD, ledger, st, t0)["status"], ACCEPTED)
-    expect("accepted record stored", st["accepted"]["#14"]["payload_sha256"], g)
-    expect("same payload again -> ACCEPTED (idempotent)", check(H + b"\n" + P_GOOD, ledger, st, t0 + 5)["status"], ACCEPTED)
+    expect("match -> HELD (recommended, settle window)", check(H + b"\r\n" + P_GOOD, ledger, st, t0)["status"], HELD)
+    expect("match, after settle window -> ACCEPTED (LF vs CRLF header: same hash)",
+           check(H + b"\n" + P_GOOD, ledger, st, t0 + DEFAULT_TIMEOUT)["status"], ACCEPTED)
+    expect("accepted record stored (message hash)", st["accepted"]["#14"]["message_sha256"], gm)
+    expect("same message again -> ACCEPTED (idempotent)", check(H + b"\n" + P_GOOD, ledger, st, t0 + 35)["status"], ACCEPTED)
 
-    r = check(H + b"\n" + P_BAD, ledger, st, t0 + 10)
-    expect("same ID, different payload -> FLAGGED_MISMATCH", r["status"], FLAGGED_MISMATCH)
-    expect("mismatch keeps last accepted record", st["accepted"]["#14"]["payload_sha256"], g)
+    r = check(H + b"\n" + P_BAD, ledger, st, t0 + 40)
+    expect("same ID, different payload after acceptance -> HELD + FLAGGED_FOR_RICHARD", (r["status"], r.get("flag")), (HELD, FLAG_FOR_RICHARD))
+    expect("conflict keeps last accepted record", st["accepted"]["#14"]["message_sha256"], gm)
+    expect("conflict notes accepted_before_conflict", st["conflicts"]["#14"]["accepted_before_conflict"], gm)
 
     # arrival order must not matter: mismatch first, then match
     st2 = empty_state()
     expect("mismatch arriving first -> FLAGGED_MISMATCH", check(H + b"\n" + P_BAD, ledger, st2, t0)["status"], FLAGGED_MISMATCH)
     expect("no accepted record created by mismatch", "#14" in st2["accepted"], False)
-    expect("match arriving later -> ACCEPTED", check(H + b"\n" + P_GOOD, ledger, st2, t0 + 1)["status"], ACCEPTED)
+    # superseded 2026-12-14: was expect("match arriving later -> ACCEPTED", ... ACCEPTED). Now a conflict:
+    r2 = check(H + b"\n" + P_GOOD, ledger, st2, t0 + 1)
+    expect("match arriving later -> HELD + FLAGGED_FOR_RICHARD (recommend-only)", (r2["status"], r2.get("flag")), (HELD, FLAG_FOR_RICHARD))
+    expect("match arriving later is recommended, not applied", (r2["recommended"], r2["recommended_applied"], "#14" in st2["accepted"]), (gm, False, False))
 
     # first arrival
     st3 = empty_state()
     expect("no trusted hash -> HELD", check(H + b"\n" + P_GOOD, {}, st3, t0)["status"], HELD)
     expect("still no trusted hash, within 30 s timeout -> HELD", check(H + b"\n" + P_GOOD, {}, st3, t0 + 10)["status"], HELD)
-    expect("trusted hash appears before timeout -> ACCEPTED", check(H + b"\n" + P_GOOD, ledger, st3, t0 + 20)["status"], ACCEPTED)
+    # superseded 2026-12-14: was expect("trusted hash appears before timeout -> ACCEPTED", ... t0 + 20 ..., ACCEPTED)
+    expect("trusted hash appears before timeout -> HELD (settle window from first sight)", check(H + b"\n" + P_GOOD, ledger, st3, t0 + 20)["status"], HELD)
+    expect("settle window over -> ACCEPTED", check(H + b"\n" + P_GOOD, ledger, st3, t0 + 30)["status"], ACCEPTED)
     expect("hold cleared after resolution", st3["held"], {})
 
     st4 = empty_state()
@@ -402,6 +584,45 @@ def self_test() -> int:
     expect("default ledger is trusted_hashes.json beside script",
            os.path.basename(DEFAULT_LEDGER) == "trusted_hashes.json"
            and os.path.dirname(DEFAULT_LEDGER) == os.path.dirname(os.path.abspath(__file__)), True)
+
+    # ---- added 2026-12-14: whole-message hash, conflicts, recommend-only, order independence
+    H2 = H.replace(b"commit abc123", b"commit def456")
+    expect("commit is part of the hash: same text, different commit -> different hash",
+           message_sha256(H2 + b"\n" + P_GOOD) != gm, True)
+    expect("(old gap) body-only hash is identical for those two", payload_sha256(P_GOOD) == payload_sha256(split_message(H2 + b"\n" + P_GOOD)[1]), True)
+    expect("hash input is header+LF+body (equals sha256 of the LF file)", gm, hashlib.sha256(H + b"\n" + P_GOOD).hexdigest())
+    expect("CRLF header line ending hashes like LF", message_sha256(H + b"\r\n" + P_GOOD), gm)
+    expect("no LF -> message_sha256 is None", message_sha256(H), None)
+
+    def conflict_run(msgs, led):
+        s_ = empty_state()
+        out_ = [check(m, led, s_, t0 + i) for i, m in enumerate(msgs)]
+        out_ += [check(m, led, s_, t0 + 10 + i) for i, m in enumerate(msgs)]   # re-check inside the window
+        return s_, out_
+
+    for label, (mA, mB) in (("different text", (H + b"\n" + P_GOOD, H + b"\n" + P_BAD)),
+                            ("different commit", (H + b"\n" + P_GOOD, H2 + b"\n" + P_GOOD))):
+        hA, hB = message_sha256(mA), message_sha256(mB)
+        for lname, led in (("trusted=A", {"#14": hA}), ("trusted=B", {"#14": hB}), ("no trusted hash", {})):
+            want_rec = led.get("#14")
+            s_ab, o_ab = conflict_run([mA, mB], led)
+            s_ba, o_ba = conflict_run([mB, mA], led)
+            tag = "%s / %s" % (label, lname)
+            expect("conflict %s: both copies HELD, none accepted (A,B)" % tag,
+                   ([o["status"] for o in o_ab[2:]], s_ab["accepted"]), ([HELD, HELD], {}))
+            expect("conflict %s: both copies HELD, none accepted (B,A)" % tag,
+                   ([o["status"] for o in o_ba[2:]], s_ba["accepted"]), ([HELD, HELD], {}))
+            expect("conflict %s: both flagged for Richard" % tag,
+                   all(o.get("flag") == FLAG_FOR_RICHARD and o.get("needs_decision") == "Richard" for o in o_ab[2:] + o_ba[2:]), True)
+            expect("conflict %s: recommended == trusted copy, never applied" % tag,
+                   (s_ab["conflicts"]["#14"]["recommended"], s_ab["conflicts"]["#14"]["recommended_applied"]), (want_rec, False))
+            expect("conflict %s: same state in both arrival orders" % tag,
+                   (s_ab["conflicts"], sorted(s_ab["held"]["#14"])), (s_ba["conflicts"], sorted(s_ba["held"]["#14"])))
+    s_x, o_x = conflict_run([H + b"\n" + P_GOOD, H + b"\n" + P_BAD], {"#14": gm})
+    later = check(H + b"\n" + P_BAD, {"#14": gm}, s_x, t0 + 100000)
+    expect("conflict hold never expires, never accepted", (later["status"], later.get("flag"), s_x["accepted"]), (HELD, FLAG_FOR_RICHARD, {}))
+    expect("--timeout 0 accepts a lone matching copy at once (old behaviour)",
+           check(H + b"\n" + P_GOOD, ledger, empty_state(), t0, timeout=0)["status"], ACCEPTED)
 
     # ledger git-trust checks in temporary synthetic git repos (deleted afterwards)
     git_trust_tests(expect, H, P_GOOD, ledger, t0)
@@ -450,7 +671,8 @@ def git_trust_tests(expect, H, P_GOOD, ledger, t0):
 
         def judge(path, mode="auto"):
             lg, ok, note = ledger_trust(path, mode)
-            return check(H + b"\n" + P_GOOD, lg, empty_state(), t0)["status"], ok
+            # superseded 2026-12-14: was  return check(H + b"\n" + P_GOOD, lg, empty_state(), t0)["status"], ok
+            return settled_status(H + b"\n" + P_GOOD, lg, t0), ok
 
         expect("git: committed empty ledger, clean -> HELD", judge(led), (HELD, True))
         with open(led, "w") as fh:
@@ -481,7 +703,8 @@ def git_trust_tests(expect, H, P_GOOD, ledger, t0):
             fh.write('{"trusted_hashes": {"#14": "%s"}}\n' % g)
         lg, ok, note = ledger_trust(oled, "auto")
         if "not inside a git checkout" in note:
-            expect("no git checkout, auto -> fallback to disk, ACCEPTED", (check(H + b"\n" + P_GOOD, lg, empty_state(), t0)["status"], ok), (ACCEPTED, True))
+            expect("no git checkout, auto -> fallback to disk, ACCEPTED", (settled_status(H + b"\n" + P_GOOD, lg, t0), ok), (ACCEPTED, True))
+            # (2026-12-14: was check(...)["status"] at t0; settled_status adds the settle-window re-check)
             expect("no git checkout, committed required -> HELD", judge(oled, "committed"), (HELD, False))
         else:
             print("NOTE  temp dir is inside a git checkout (%s); no-checkout fallback not exercised" % note)
@@ -490,7 +713,8 @@ def git_trust_tests(expect, H, P_GOOD, ledger, t0):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="GBE payload hash check (payload body bytes only).")
+    # superseded 2026-12-14: description was "GBE payload hash check (payload body bytes only)."
+    ap = argparse.ArgumentParser(description="GBE message hash check (whole message: header line + body).")
     ap.add_argument("--self-test", action="store_true", help="run in-memory synthetic self-test")
     ap.add_argument("command", nargs="?", choices=["check", "hash"])
     ap.add_argument("message_file", nargs="?")
@@ -520,7 +744,8 @@ def main(argv=None):
         if payload is None:
             print("ERROR: no LF separator; payload cannot be located", file=sys.stderr)
             return 3
-        print(payload_sha256(payload))
+        # superseded 2026-12-14: was print(payload_sha256(payload)) (body only).
+        print(message_sha256(data))
         return 0
     if a.timeout < 0:
         print("ERROR: --timeout must be >= 0", file=sys.stderr)
