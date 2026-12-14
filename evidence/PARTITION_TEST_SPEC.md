@@ -79,9 +79,12 @@ The phases run in this order. A later phase runs only if the phase before it pas
 | **1** | Clean-network baseline | No drops, no reordering. | The gate holds. |
 | **2a** | Fault: packet drops | The wire drops packets (section 6). No reordering injected. | The gate holds. No accepted write is lost. Every request is accounted for. |
 | **2b** | Fault: packet reordering | The wire delivers packets out of send order (section 6). No drops injected. | The gate holds. No accepted write is lost or applied out of the version order the gate decides. Every request is accounted for. |
+| **2c** | Fault: full cut, then heal | The wire is fully cut for about 30 seconds, and both machines write during the cut (6.3). Then the cut is removed. | During the cut, no write is lost or silently dropped. Writes that cannot reach the gate stay held. |
 | **3** | Heal and reconciliation | Fault removed, wire clean again. | Both sides reconcile to the same final state. Every held write and every divergent write has a logged, traceable outcome. |
 
-The number of runs per phase, the drop pattern and the reorder pattern are fixed and written down before phase 1 starts. They are not changed after results are seen.
+Phase 3 checks the heal after each fault case, and above all the heal after the full cut (2c). The full cut is the most important pattern, because that is where the two books can disagree.
+
+The fault patterns are decided (section 6). The run count per phase and case is 100 runs (proposed, pending Richard's confirmation). The patterns, the run count once confirmed, and the merge rule for "merged cleanly" are written down before phase 1 starts and are not changed after results are seen.
 
 ---
 
@@ -89,7 +92,7 @@ The number of runs per phase, the drop pattern and the reorder pattern are fixed
 
 1. Record the sha256 of the writer and gate files used on machine 1, and of the peer program on machine 2.
 2. Confirm the wire is clean: no fault injection is active, and the confirmation is recorded.
-3. Run the baseline for the fixed number of runs. Each run seeds the target, has writers on both sides attempt compare-and-swap across the wire, and records the outcome.
+3. Run the baseline for 100 runs (proposed, pending Richard's confirmation). Each run seeds the target, has writers on both sides attempt compare-and-swap across the wire, and records the outcome.
 4. Judge phase 1 against the criteria in section 8.1.
 5. Record the baseline result as specified in section 9.
 
@@ -107,24 +110,37 @@ Phase 2 runs only after a phase 1 PASS, using the same writer, gate and peer fil
 - Nothing is built or installed for either option, and no run has used either.
 
 ### 6.1 Case 2a: packet drops
-- The wire drops packets between machine 1 and machine 2. The drop pattern (which direction, which packets, how many) is the one fixed before phase 1.
+- **Pattern (decided):** random loss at about 10 percent.
+- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- The wire drops packets between machine 1 and machine 2 at random, at about 10 percent.
 - Drops may hit write requests, decisions, or both.
 - A dropped request or decision must not cause a stale write to be accepted, and must not cause an accepted write to be lost.
 - A request whose decision never arrives stays a held write until the heal. It is not treated as accepted or refused.
 
 ### 6.2 Case 2b: packet reordering
-- The wire delivers packets in a different order from the order they were sent. The reorder pattern is the one fixed before phase 1.
+- **Pattern (decided):** reordering with jittery delay. The delay and jitter values are set at build time and recorded with the evidence.
+- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- The wire delivers packets in a different order from the order they were sent.
 - Reordering may deliver a later request before an earlier one, or a decision out of order.
 - The gate decides each compare-and-swap by the version it sees under the lock, never by arrival order or clock time.
 
-Each case is run and judged on its own. The two faults are not combined in this specification.
+### 6.3 Case 2c: full cut, then heal
+- **Pattern (decided):** a full cut of about 30 seconds, then the cut heals.
+- **Runs:** 100 runs (proposed, pending Richard's confirmation).
+- During the cut, no traffic passes between machine 1 and machine 2, and **both machines write during the cut**.
+- **The full cut is the most important pattern, because that is where the two books can disagree.** Machine 1 may accept writes to its target while machine 2 cannot reach it, and machine 2 may stage or hold writes of its own.
+- A write made during the cut that cannot reach the gate stays a held write. It is not treated as accepted or refused, and it is logged with its request ID.
+- No write made during the cut is lost or silently dropped.
+- The cut starts and ends at recorded times. When the cut is removed, the heal begins, and phase 3 checks what happens after it (section 7).
+
+Each case is run and judged on its own. The faults are not combined in this specification.
 
 ---
 
 ## 7. Phase 3: heal and reconciliation
 
 ### 7.1 Heal step
-1. After phase 2, remove the injected fault. Record the time the fault was removed.
+1. After each fault case in phase 2, and above all after the full cut (6.3), remove the injected fault. Record the time the fault was removed. The heal after the full cut is the main check of phase 3, because that is where the two books can disagree.
 2. Confirm the wire is clean again, and record the confirmation.
 3. Let both sides exchange reconciliation messages. Held requests and held decisions may now be delivered or re-sent.
 4. Machine 1's gate decides every held or divergent write that reaches it, by the version rule. A write is never decided by arrival order or clock time.
@@ -177,7 +193,12 @@ All of the following must hold:
 The phase 1 criteria 1 to 6 apply to the runs of the case, plus:
 1. **Stale write refused:** no stale write is ACCEPTED because a request or decision was dropped or reordered.
 2. **No data loss:** no ACCEPTED write is lost or overwritten by a stale or out-of-order write. Writes left held by the fault are listed as held, with request IDs, for phase 3.
-3. **Records intact:** every expected record is present and parseable on both machines, including records of dropped or reordered traffic that the sender logged. A missing, torn or unparseable record fails the case.
+3. **Records intact:** every expected record is present and parseable on both machines, including records of dropped, reordered or cut-off traffic that the sender logged. A missing, torn or unparseable record fails the case.
+
+For case 2c (full cut), also:
+4. **Both machines wrote during the cut,** and both machines' writes during the cut are logged with request IDs. If either machine did not write during the cut, the run does not test the cut.
+5. **Cut writes held, not lost:** every write made during the cut that could not reach the gate is listed as held, with its request ID, for phase 3. None is lost or silently dropped.
+6. **Cut and heal recorded:** the cut start, cut end and heal times are recorded.
 
 ### 8.3 Phase 3 (after the partition heals)
 1. **Same final state:** machine 1 and machine 2 hold the same final state (same version, same sha256).
@@ -194,7 +215,7 @@ The phase 1 criteria 1 to 6 apply to the runs of the case, plus:
 - The verdict cannot be issued while an unexamined surprise entry exists in the reconciliation ledger. Until every surprise entry has been examined and its finding recorded, the verdict stays FAILURE.
 - A surprise that is not logged is a silent drop, and the verdict is FAILURE.
 - The process exits 0 only on PASS, as the fail-closed race driver does.
-- The overall test is PASS only if phases 1, 2a, 2b and 3 each PASS.
+- The overall test is PASS only if phase 1, cases 2a, 2b and 2c, and phase 3 after each fault case each PASS.
 
 Richard judges the final result. The test delivers the files and logs.
 
@@ -211,15 +232,16 @@ Richard judges the final result. The test delivers the files and logs.
 
 ## 10. Procedure summary
 
-1. Fix and write down: runs per phase, drop pattern, reorder pattern, and the merge rule for "merged cleanly".
+1. Write down: the run count, 100 runs (proposed, pending Richard's confirmation); the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 13).
 2. Record sha256 of the writer, gate and peer files.
 3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
 4. Run phase 2a (drops). Judge it (8.2).
 5. Run phase 2b (reordering). Judge it (8.2).
-6. Heal the wire (7.1). Reconcile. Run the reconciliation check (7.2) and fill the reconciliation ledger (7.3) from observed results only.
-7. Examine every surprise entry in the ledger and record the finding.
-8. Record the fail-closed verdict for each phase and overall (8.4).
-9. Save the evidence (section 11).
+6. Run case 2c (full cut of about 30 seconds, both machines writing during the cut). Judge it (8.2).
+7. After each fault case, and above all after the full cut, heal the wire (7.1). Reconcile. Run the reconciliation check (7.2) and fill the reconciliation ledger (7.3) from observed results only.
+8. Examine every surprise entry in the ledger and record the finding.
+9. Record the fail-closed verdict for each phase and overall (8.4).
+10. Save the evidence (section 11).
 
 ---
 
@@ -229,7 +251,7 @@ For each phase:
 - Raw logs from machine 1 and machine 2, unedited.
 - Per-run results (\`results.csv\` / \`results.json\` shape) and the driver or runner output.
 - The final target on each machine, and its sha256.
-- The fault record: which fault, its pattern, and start, end and heal times.
+- The fault record: which fault, its pattern (including the delay and jitter values used for reordering), and start, end and heal times.
 - sha256 of the writer, gate and peer files at the start and end of each phase.
 - The wire-clean confirmation before phase 1 and after the heal.
 - The list of held writes and divergent writes with each one's final outcome.
@@ -249,13 +271,14 @@ No results. The partition test has not been built or run. Unverified items are l
 | 1. Clean-network baseline | | | | | |
 | 2a. Packet drops | | | | | |
 | 2b. Packet reordering | | | | | |
+| 2c. Full cut, then heal | | | | | |
 | 3. Heal and reconciliation | | | | | |
 
 ---
 
 ## 13. Open items
 
-1. Runs per phase, and the drop and reorder patterns.
+1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count: 100 runs per phase and case, proposed, pending Richard's confirmation (sections 4, 5 and 6).
 2. The merge rule used to decide "merged cleanly".
 3. *Decided:* machine 1 (writer and gate) is the HP, and machine 2 (far-end peer) is the Lenovo (section 2).
 4. *Decided:* fault injection is preferred on a Linux box between the two machines running netem, with Clumsy as the fallback on pure Windows. Nothing is built (section 6).
