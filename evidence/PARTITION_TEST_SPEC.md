@@ -1,7 +1,7 @@
 # GBE Partition Test Specification
 **Date:** December 14, 2026
 **Owner:** Richard Davis
-**Status:** *Design*. This is a specification only. The partition test is not built, and it has not been run.
+**Status:** Sealed (spec complete; not built, not run). All open items are closed. Later changes must follow the section 13 governance rule: the spec is changed first, and the code follows.
 **Status key:** *Verified* = checked against the repo or a test run. *Design* = agreed, not built. *Claimed* = a vendor's or a reviewer's statement, not tested by us.
 **Placed alongside:** \`evidence/race-ab83197-20261214-1300/\` (the stale-write race evidence at commit \`e19230d\`).
 
@@ -164,7 +164,8 @@ The reconciliation ledger is a per-write table, with one row for each held or di
 | **Refused** | Marked when the gate refused the write (a stale write). |
 | **Merged cleanly** | Marked when the divergent write merged cleanly. |
 | **Conflict-flagged** | Marked when the divergent write was conflict-flagged. |
-| **Surprise** | Observed outcomes the plan did not budget for (see the rules below). |
+| **Surprise** | Observed outcomes the plan did not budget for, each with its date-of-landing header (see the rules below). |
+| **Examination finding** | For a surprise entry, the finding of its examination, recorded before the verdict. |
 | **Log record** | The log record that shows the outcome. |
 
 Accepted, refused, merged cleanly and conflict-flagged are the planned outcome columns. A write that ends in one of them is marked in that column.
@@ -173,6 +174,8 @@ Accepted, refused, merged cleanly and conflict-flagged are the planned outcome c
 1. **Why it exists.** The surprise column exists precisely because the plan ran out: the four planned paths do not cover every outcome that can be observed after a partition heals. It gives any such outcome a recorded place.
 2. **Observed results only, never design.** The column is filled only by observed results. It has no predefined entries and no expected entries, and nothing is written into it in advance or by design. Before a run it is blank.
 3. **Examined before the verdict.** Any entry written in the surprise column must be examined before the verdict is issued, not after. The examination and its finding are recorded with the row.
+   - Each surprise entry carries a **date-of-landing header**: the date and time the surprise result landed, that is, when it was observed.
+   - **Surprise decision (decided):** "Yes, an examined surprise can still pass, but only if it is examined before the verdict is issued and logged in the surprise column with its date-of-landing header. An unexamined surprise blocks the verdict entirely. A surprise that is examined and found to be a partial merge, silent discard, or one-sided default win is not a surprise but a rule failure and fails by definition. This makes the column a ledger, not a wall: the system admits it was wrong and keeps going, with the admission on the record."
 4. **Logged, not dropped.** A surprise is logged, not dropped. Every surprise is written to the ledger and to the log with its request ID. A surprise that is not recorded is a silent drop and fails the test (8.3).
 5. A row with no planned outcome and no surprise entry is unaccounted for, and fails the no-silent-drops rule.
 
@@ -203,16 +206,18 @@ For case 2c (full cut), also:
 ### 8.3 Phase 3 (after the partition heals)
 1. **Same final state:** machine 1 and machine 2 hold the same final state (same version, same sha256).
 2. **Every held write accounted for:** each held write ends in a logged, traceable final outcome. None silently vanish.
-3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. **Merge rule (decided, section 3):** "A merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. Anything between those two — partial merge, silent discard, or one side's version winning by default — fails the rule by definition." So each divergent write must either surface as a flagged conflict with both payloads preserved, or merge to identical final state with the merge itself logged. A partial merge, a silent discard, or one side's version winning by default fails the test. Any divergent write with neither outcome fails the test, unless it is recorded as a surprise in the reconciliation ledger (7.3) and examined before the verdict.
+3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. **Merge rule (decided, section 3):** "A merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. Anything between those two — partial merge, silent discard, or one side's version winning by default — fails the rule by definition." So each divergent write must either surface as a flagged conflict with both payloads preserved, or merge to identical final state with the merge itself logged. A partial merge, a silent discard, or one side's version winning by default fails the test. Any divergent write with neither outcome fails the test, unless it is recorded as a surprise in the reconciliation ledger (7.3), logged with its date-of-landing header, and examined before the verdict is issued. An examined surprise found to be a partial merge, silent discard, or one-sided default win is reclassified as a merge-rule failure and fails.
 4. **Reconciliation ledger complete:** every held and divergent write has a row in the reconciliation ledger, and every row has either a planned outcome (accepted, refused, merged cleanly or conflict-flagged) or a logged surprise entry. No row is left without an outcome.
-5. **Surprises examined:** every entry in the surprise column has been examined, and the examination and its finding are recorded.
+5. **Surprises examined:** every entry in the surprise column has been examined before the verdict is issued, is logged with its date-of-landing header, and has its examination finding recorded. An examined surprise may pass only on those conditions. An unexamined surprise blocks the verdict entirely. A surprise examined and found to be a partial merge, silent discard, or one-sided default win is not a surprise but a rule failure, and fails by definition.
 6. Records remain intact through the heal and reconciliation.
 
 ### 8.4 Fail-closed verdict
 - The verdict starts as FAILURE.
 - PASS requires every planned run to complete, every pass criterion for the phase to hold, no abort, and the writer and gate files unchanged.
 - A missing result, an unreadable log or an incomplete reconciliation is FAILURE.
-- The verdict cannot be issued while an unexamined surprise entry exists in the reconciliation ledger. Until every surprise entry has been examined and its finding recorded, the verdict stays FAILURE.
+- An unexamined surprise blocks the verdict entirely: no verdict is issued while an unexamined surprise entry exists in the reconciliation ledger. Until every surprise entry has been examined before the verdict, is logged with its date-of-landing header, and has its finding recorded, no verdict is issued, and the result is not PASS.
+- An examined surprise may still pass, but only if it was examined before the verdict was issued and logged in the surprise column with its date-of-landing header.
+- An examined surprise found to be a partial merge, silent discard, or one-sided default win is reclassified as a merge-rule failure, and the verdict is FAILURE.
 - A surprise that is not logged is a silent drop, and the verdict is FAILURE.
 - The process exits 0 only on PASS, as the fail-closed race driver does.
 - The overall test is PASS only if phase 1, cases 2a, 2b and 2c, and phase 3 after each fault case each PASS.
@@ -239,7 +244,7 @@ Richard judges the final result. The test delivers the files and logs.
 5. Run phase 2b (reordering). Judge it (8.2).
 6. Run case 2c (full cut of about 30 seconds, both machines writing during the cut). Judge it (8.2).
 7. After each fault case, and above all after the full cut, heal the wire (7.1). Reconcile. Run the reconciliation check (7.2) and fill the reconciliation ledger (7.3) from observed results only.
-8. Examine every surprise entry in the ledger and record the finding.
+8. Check that every surprise entry carries its date-of-landing header. Examine every surprise entry in the ledger and record the finding before the verdict.
 9. Record the fail-closed verdict for each phase and overall (8.4).
 10. Save the evidence (section 11).
 
@@ -255,7 +260,7 @@ For each phase:
 - sha256 of the writer, gate and peer files at the start and end of each phase.
 - The wire-clean confirmation before phase 1 and after the heal.
 - The list of held writes and divergent writes with each one's final outcome.
-- The reconciliation ledger, including any surprise entries and the record of their examination.
+- The reconciliation ledger, including any surprise entries with their date-of-landing headers and the record of their examination.
 - A \`SHA256SUMS\` file covering every evidence file.
 
 Evidence goes in a new folder under \`evidence/\`. Nothing in \`evidence/race-ab83197-20261214-1300/\` is changed.
@@ -284,8 +289,10 @@ No results. The partition test has not been built or run. Unverified items are l
 
 ## 14. Open items
 
+All items are closed.
+
 1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count (confirmed): 100 runs per phase and per fault case, matching the 100-run local race (\`evidence/race-ab83197-20261214-1300\`) for comparability across both tests (sections 4, 5 and 6).
 2. *Decided:* the merge rule for "merged cleanly": a merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. A partial merge, a silent discard, or one side's version winning by default fails the rule by definition (section 3, applied in section 8.3).
 3. *Decided:* machine 1 (writer and gate) is the HP, and machine 2 (far-end peer) is the Lenovo (section 2).
 4. *Decided:* fault injection is preferred on a Linux box between the two machines running netem, with Clumsy as the fallback on pure Windows. Nothing is built (section 6).
-5. **Open: whether an examined surprise can still pass.** If no, the surprise column is a wall, not a ledger. If yes, it is the place the system admits it was wrong and kept going. Richard's rule as stated: "Anything else counts as a conflict and both copies are held." Not decided; sections 8.3 and 8.4 are unchanged pending this decision.
+5. *Decided:* whether an examined surprise can still pass. "Yes, an examined surprise can still pass, but only if it is examined before the verdict is issued and logged in the surprise column with its date-of-landing header. An unexamined surprise blocks the verdict entirely. A surprise that is examined and found to be a partial merge, silent discard, or one-sided default win is not a surprise but a rule failure and fails by definition. This makes the column a ledger, not a wall: the system admits it was wrong and keeps going, with the admission on the record." (sections 7.3, 8.3 and 8.4). Earlier recorded line: "Anything else counts as a conflict and both copies are held." It is kept here for the record but is superseded by this decision: under the decision an examined surprise can pass as a logged surprise, and only a partial merge, silent discard, or one-sided default win fails by definition.
