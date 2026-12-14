@@ -34,7 +34,9 @@ The partition test asks one question: does the compare-and-swap gate still refus
 
 ## 2. Two-machine shape
 
-| | Machine 1 | Machine 2 |
+**Machines (decided):** machine 1, the writer and gate, is the HP. Machine 2, the far-end peer, is the Lenovo.
+
+| | Machine 1 (HP) | Machine 2 (Lenovo) |
 |---|---|---|
 | **Role** | Writer and gate. Holds the authoritative target and makes every accept/refuse decision. | Far-end peer across the wire. Sends write requests to machine 1 and keeps its own copy of the state it has been told. |
 | **Holds** | The target, the lock, and the gate's log. | Its copy of the target state, its pending write requests, and its own log. |
@@ -98,6 +100,11 @@ If phase 1 does not PASS, phases 2 and 3 do not run.
 ## 6. Phase 2: fault injection
 
 Phase 2 runs only after a phase 1 PASS, using the same writer, gate and peer files, checked by sha256.
+
+**Fault injection approach (chosen, not built):**
+- **Preferred:** a Linux box placed between the two machines, running netem, which drops and reorders packets on the wire.
+- **Fallback:** on pure Windows, Clumsy, which can drop and reorder packets.
+- Nothing is built or installed for either option, and no run has used either.
 
 ### 6.1 Case 2a: packet drops
 - The wire drops packets between machine 1 and machine 2. The drop pattern (which direction, which packets, how many) is the one fixed before phase 1.
@@ -250,5 +257,6 @@ No results. The partition test has not been built or run. Unverified items are l
 
 1. Runs per phase, and the drop and reorder patterns.
 2. The merge rule used to decide "merged cleanly".
-3. Which machine is machine 2.
-4. How the wire fault is injected. No tooling is chosen or built.
+3. *Decided:* machine 1 (writer and gate) is the HP, and machine 2 (far-end peer) is the Lenovo (section 2).
+4. *Decided:* fault injection is preferred on a Linux box between the two machines running netem, with Clumsy as the fallback on pure Windows. Nothing is built (section 6).
+5. **Open: whether an examined surprise can still pass.** If no, the surprise column is a wall, not a ledger. If yes, it is the place the system admits it was wrong and kept going. Richard's rule as stated: "Anything else counts as a conflict and both copies are held." Not decided; sections 8.3 and 8.4 are unchanged pending this decision.
