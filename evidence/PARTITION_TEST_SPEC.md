@@ -232,7 +232,7 @@ Richard judges the final result. The test delivers the files and logs.
 
 ## 10. Procedure summary
 
-1. Write down: the run count, 100 runs (proposed, pending Richard's confirmation); the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 13).
+1. Write down: the run count, 100 runs (proposed, pending Richard's confirmation); the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 14).
 2. Record sha256 of the writer, gate and peer files.
 3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
 4. Run phase 2a (drops). Judge it (8.2).
@@ -276,7 +276,13 @@ No results. The partition test has not been built or run. Unverified items are l
 
 ---
 
-## 13. Open items
+## 13. Governance
+
+**Standing rule: the spec leads the code.** Any change made after implementation begins must be written into the spec first. Code may not quietly pull the spec along with it. The spec is the authority and the code follows.
+
+---
+
+## 14. Open items
 
 1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count: 100 runs per phase and case, proposed, pending Richard's confirmation (sections 4, 5 and 6).
 2. The merge rule used to decide "merged cleanly".
