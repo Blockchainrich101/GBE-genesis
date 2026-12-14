@@ -1,0 +1,222 @@
+# GBE Partition Test Specification
+**Date:** December 14, 2026
+**Owner:** Richard Davis
+**Status:** *Design*. This is a specification only. The partition test is not built, and it has not been run.
+**Status key:** *Verified* = checked against the repo or a test run. *Design* = agreed, not built. *Claimed* = a vendor's or a reviewer's statement, not tested by us.
+**Placed alongside:** \`evidence/race-ab83197-20261214-1300/\` (the stale-write race evidence at commit \`e19230d\`).
+
+---
+
+## 1. Purpose and scope
+
+The partition test asks one question: does the compare-and-swap gate still refuse stale writes when the link between two machines misbehaves, and is every write accounted for once the link recovers?
+
+- This document defines the setup, the phases, the procedure, the pass criteria and the evidence to keep.
+- It contains no implementation. It does not name, require or assume any tooling that exists today.
+- Nothing in this document is a result. See section 12.
+
+**Rule under test.** A writer may change the target only if the target is still at the version the writer read. Otherwise the write is a stale write and the gate refuses it (\`demo/stale-write/demo_writer.py\`).
+
+**Terms** (as used in the stale-write race evidence):
+
+| Term | Meaning |
+|---|---|
+| **Gate** | The compare-and-swap decision made under the exclusive lock: commit if the version matches the claim, refuse if it does not. |
+| **Writer** | A process that reads the target, then later attempts a compare-and-swap on the version it read. |
+| **Stale write** | A compare-and-swap whose claimed version is lower than the version the target is at under the lock. Expected outcome: REFUSED. |
+| **threshold_witness** | The log record of what the check saw under the lock, written before the commit-or-refuse decision. |
+| **cas_attempt** | The log record of the decision, with outcome ACCEPTED or REFUSED. |
+| **Wire** | The network link between machine 1 and machine 2. |
+| **Clean network** | The wire delivers every packet, in send order, with no injected drops or reordering. |
+| **Partition** | A period during which the wire drops or delays traffic between the two machines, so one side cannot rely on what the other side holds. |
+
+---
+
+## 2. Two-machine shape
+
+| | Machine 1 | Machine 2 |
+|---|---|---|
+| **Role** | Writer and gate. Holds the authoritative target and makes every accept/refuse decision. | Far-end peer across the wire. Sends write requests to machine 1 and keeps its own copy of the state it has been told. |
+| **Holds** | The target, the lock, and the gate's log. | Its copy of the target state, its pending write requests, and its own log. |
+| **Decides** | Every compare-and-swap outcome. | Nothing about the target. It records what it sent and what answer it received. |
+
+**What crosses the wire:**
+1. Write requests from machine 2 to machine 1. Each carries a request ID, the claimed version, and the payload.
+2. Decisions from machine 1 to machine 2: ACCEPTED or REFUSED, with the request ID and the version the gate saw.
+3. After the heal (section 7): reconciliation messages that bring both sides to the final state.
+
+**What each side logs:**
+- **Machine 1:** the gate log (\`lock_log.jsonl\` shape). Each write attempt has its \`threshold_witness\` and \`cas_attempt\` records, linked by \`witness_id\`. It also logs every request received from machine 2, with its request ID, and every decision sent back. It logs the time each fault starts and ends.
+- **Machine 2:** every request sent (request ID, claimed version, payload hash, send time), every decision received, every request that got no decision, and every write it holds while the wire is faulty.
+- Every record carries the request ID, so a request can be followed from machine 2's send, through machine 1's witness and decision, to machine 2's receipt.
+
+---
+
+## 3. Definitions
+
+| Term | Definition |
+|---|---|
+| **Held write** | A write request that has been sent or staged but has no final outcome yet, for example because the wire is partitioned or its decision was lost. |
+| **Final outcome** | One of: ACCEPTED, REFUSED, merged cleanly, or conflict-flagged. A timeout or a missing answer is not a final outcome. |
+| **Divergent write** | A write that, when the partition heals, is based on a version or state that differs from the other side's current state. This includes writes accepted, held or staged on either side during the partition, and writes that arrive out of order because of reordering. |
+| **Merged cleanly** | A divergent write is applied without discarding any other accepted write. Either it does not conflict with the current state (the version it claims is still current and it is applied by the gate), or it is combined with the current state by a merge rule fixed and written down before the run. The result and the merge are logged. |
+| **Conflict-flagged** | A divergent write that cannot be merged cleanly is held, not applied, and flagged for Richard, following the template rule for same-ID conflicts: hold both, flag Richard, hash match decides, never clock time or arrival order (\`GBE_MASTER_PLAN.md\` section 1, \`tests/task_template.txt\`). The flag is logged with the request ID. |
+| **Silent drop** | A write, held or divergent, that ends with no logged final outcome, or that disappears from the logs or from both sides' state without a record. |
+| **Heal** | The point at which the injected fault is removed and the wire is clean again (section 7). |
+
+---
+
+## 4. Phases
+
+The phases run in this order. A later phase runs only if the phase before it passed.
+
+| Phase | Name | Wire | Expected |
+|---|---|---|---|
+| **1** | Clean-network baseline | No drops, no reordering. | The gate holds. |
+| **2a** | Fault: packet drops | The wire drops packets (section 6). No reordering injected. | The gate holds. No accepted write is lost. Every request is accounted for. |
+| **2b** | Fault: packet reordering | The wire delivers packets out of send order (section 6). No drops injected. | The gate holds. No accepted write is lost or applied out of the version order the gate decides. Every request is accounted for. |
+| **3** | Heal and reconciliation | Fault removed, wire clean again. | Both sides reconcile to the same final state. Every held write and every divergent write has a logged, traceable outcome. |
+
+The number of runs per phase, the drop pattern and the reorder pattern are fixed and written down before phase 1 starts. They are not changed after results are seen.
+
+---
+
+## 5. Phase 1: clean-network baseline (run first)
+
+1. Record the sha256 of the writer and gate files used on machine 1, and of the peer program on machine 2.
+2. Confirm the wire is clean: no fault injection is active, and the confirmation is recorded.
+3. Run the baseline for the fixed number of runs. Each run seeds the target, has writers on both sides attempt compare-and-swap across the wire, and records the outcome.
+4. Judge phase 1 against the criteria in section 8.1.
+5. Record the baseline result as specified in section 9.
+
+If phase 1 does not PASS, phases 2 and 3 do not run.
+
+---
+
+## 6. Phase 2: fault injection
+
+Phase 2 runs only after a phase 1 PASS, using the same writer, gate and peer files, checked by sha256.
+
+### 6.1 Case 2a: packet drops
+- The wire drops packets between machine 1 and machine 2. The drop pattern (which direction, which packets, how many) is the one fixed before phase 1.
+- Drops may hit write requests, decisions, or both.
+- A dropped request or decision must not cause a stale write to be accepted, and must not cause an accepted write to be lost.
+- A request whose decision never arrives stays a held write until the heal. It is not treated as accepted or refused.
+
+### 6.2 Case 2b: packet reordering
+- The wire delivers packets in a different order from the order they were sent. The reorder pattern is the one fixed before phase 1.
+- Reordering may deliver a later request before an earlier one, or a decision out of order.
+- The gate decides each compare-and-swap by the version it sees under the lock, never by arrival order or clock time.
+
+Each case is run and judged on its own. The two faults are not combined in this specification.
+
+---
+
+## 7. Phase 3: heal and reconciliation
+
+### 7.1 Heal step
+1. After phase 2, remove the injected fault. Record the time the fault was removed.
+2. Confirm the wire is clean again, and record the confirmation.
+3. Let both sides exchange reconciliation messages. Held requests and held decisions may now be delivered or re-sent.
+4. Machine 1's gate decides every held or divergent write that reaches it, by the version rule. A write is never decided by arrival order or clock time.
+
+### 7.2 Reconciliation check
+After reconciliation has finished:
+1. Compare the final state on machine 1 with the final state on machine 2: version and sha256 of the target content. They must be identical.
+2. List every held write from both logs, by request ID.
+3. List every divergent write from both logs, by request ID.
+4. For each listed write, find its final outcome and the log record that shows it.
+
+---
+
+## 8. Pass criteria
+
+### 8.1 Phase 1 (clean-network baseline)
+All of the following must hold:
+1. Every planned run completed.
+2. In every run, every stale write was REFUSED, and a write whose claimed version was current was ACCEPTED.
+3. **No data loss:** the final target holds the accepted write, unchanged by any refused write.
+4. **Records intact:** every expected log record is present and parseable on both machines. For a run that follows the stale-write race shape, a complete run has 7 records in \`lock_log.jsonl\`: \`staged\`, one \`read\` per writer, and a \`threshold_witness\` and \`cas_attempt\` for each writer. Each \`cas_attempt\` matches its \`threshold_witness\` by \`witness_id\`.
+5. The writer and gate files are unchanged at the end (sha256 matches the start).
+6. No abort.
+
+### 8.2 Phase 2 (each fault case, judged separately)
+The phase 1 criteria 1 to 6 apply to the runs of the case, plus:
+1. **Stale write refused:** no stale write is ACCEPTED because a request or decision was dropped or reordered.
+2. **No data loss:** no ACCEPTED write is lost or overwritten by a stale or out-of-order write. Writes left held by the fault are listed as held, with request IDs, for phase 3.
+3. **Records intact:** every expected record is present and parseable on both machines, including records of dropped or reordered traffic that the sender logged. A missing, torn or unparseable record fails the case.
+
+### 8.3 Phase 3 (after the partition heals)
+1. **Same final state:** machine 1 and machine 2 hold the same final state (same version, same sha256).
+2. **Every held write accounted for:** each held write ends in a logged, traceable final outcome. None silently vanish.
+3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. Any divergent write with neither outcome fails the test.
+4. Records remain intact through the heal and reconciliation.
+
+### 8.4 Fail-closed verdict
+- The verdict starts as FAILURE.
+- PASS requires every planned run to complete, every pass criterion for the phase to hold, no abort, and the writer and gate files unchanged.
+- A missing result, an unreadable log or an incomplete reconciliation is FAILURE.
+- The process exits 0 only on PASS, as the fail-closed race driver does.
+- The overall test is PASS only if phases 1, 2a, 2b and 3 each PASS.
+
+Richard judges the final result. The test delivers the files and logs.
+
+---
+
+## 9. Attribution rule
+
+1. **A baseline PASS locks the number.** When phase 1 passes, its result and counts are recorded, hashed and committed as the locked baseline. They are not edited afterwards.
+2. With the baseline locked, any later failure in phase 2 or phase 3 is attributed to the wire, not to the gate, provided the writer, gate and peer files are unchanged (same sha256 as the baseline).
+3. **If the baseline does not pass, the fault phase does not run.** No fault or heal result is recorded, and nothing is attributed to the wire.
+4. If the writer, gate or peer files change after the baseline, the baseline is no longer valid for attribution, and phase 1 is run again.
+
+---
+
+## 10. Procedure summary
+
+1. Fix and write down: runs per phase, drop pattern, reorder pattern, and the merge rule for "merged cleanly".
+2. Record sha256 of the writer, gate and peer files.
+3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
+4. Run phase 2a (drops). Judge it (8.2).
+5. Run phase 2b (reordering). Judge it (8.2).
+6. Heal the wire (7.1). Reconcile. Run the reconciliation check (7.2). Judge it (8.3).
+7. Record the fail-closed verdict for each phase and overall (8.4).
+8. Save the evidence (section 11).
+
+---
+
+## 11. Evidence to keep
+
+For each phase:
+- Raw logs from machine 1 and machine 2, unedited.
+- Per-run results (\`results.csv\` / \`results.json\` shape) and the driver or runner output.
+- The final target on each machine, and its sha256.
+- The fault record: which fault, its pattern, and start, end and heal times.
+- sha256 of the writer, gate and peer files at the start and end of each phase.
+- The wire-clean confirmation before phase 1 and after the heal.
+- The list of held writes and divergent writes with each one's final outcome.
+- A \`SHA256SUMS\` file covering every evidence file.
+
+Evidence goes in a new folder under \`evidence/\`. Nothing in \`evidence/race-ab83197-20261214-1300/\` is changed.
+
+---
+
+## 12. Results
+
+No results. The partition test has not been built or run. Unverified items are left blank, not pending.
+
+| Phase | Verdict | Runs completed | Stale writes refused | Records intact | Notes |
+|---|---|---|---|---|---|
+| 1. Clean-network baseline | | | | | |
+| 2a. Packet drops | | | | | |
+| 2b. Packet reordering | | | | | |
+| 3. Heal and reconciliation | | | | | |
+
+---
+
+## 13. Open items
+
+1. Runs per phase, and the drop and reorder patterns.
+2. The merge rule used to decide "merged cleanly".
+3. Which machine is machine 2.
+4. How the wire fault is injected. No tooling is chosen or built.
