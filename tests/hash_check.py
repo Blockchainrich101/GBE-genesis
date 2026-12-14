@@ -1,4 +1,398 @@
-[... earlier output omitted: 395 lines, 23098 characters dropped from the start ...]
+#!/usr/bin/env python3
+# ============================================================================
+# GBE payload hash check  (tests/hash_check.py)
+#
+# BYTE DEFINITION (exact):
+#   * A message is raw bytes:  HEADER LINE + SEPARATOR + PAYLOAD BODY.
+#   * The message is read in binary mode. No decoding, no newline translation,
+#     no trimming anywhere.
+#   * SEPARATOR = the first LF byte (0x0A) in the message.
+#   * HEADER LINE = all bytes before that first LF. If the byte immediately
+#     before that LF is CR (0x0D), that single CR is the CRLF line ending and is
+#     NOT part of the header text. Any other CR stays in the header text.
+#   * PAYLOAD BODY = every byte AFTER that first LF, exactly as received.
+#     No newline normalization (CRLF stays CRLF), no trimming, no stripping of
+#     a trailing newline, no BOM removal. A payload that begins with CR keeps it.
+#   * HASH = SHA-256 over the PAYLOAD BODY bytes only. The header line and its
+#     line ending are excluded. Output is lowercase hex.
+#     [superseded 2026-12-14: the hash now covers the header line AND the body together
+#      (see "REVISION 2026-12-14" below). The body-only definition above is kept as the
+#      audit trail of what this script did before that date.]
+#   * No LF in the message at all -> there is no separator, so the payload is
+#     undefined -> FLAGGED_MALFORMED_HEADER.
+#   * Writers must record the trusted hash the same way: SHA-256 of the bytes
+#     after the header line's LF, raw.
+#     [superseded 2026-12-14: writers must now record SHA-256 of the WHOLE message
+#      (canonical header line + LF + body, defined below), e.g. via "hash_check.py hash FILE".]
+#
+# HEADER: the header line (UTF-8 decoded, strict) split on "|" must give exactly
+#   five non-empty fields:
+#   task ID | sender -> recipient | commit hash | task name | return type
+#   Otherwise -> FLAGGED_MALFORMED_HEADER.
+#
+# STATUSES: ACCEPTED, HELD, FLAGGED_MISMATCH, FLAGGED_MALFORMED_HEADER, EXPIRED.
+#   [added 2026-12-14 (b): REFUSED is a status: a copy refused by Richard's "release" decision. Exit code 2.]
+#   [added 2026-12-14: FLAGGED_FOR_RICHARD is not a new status; it is a flag carried on HELD
+#    results (result key "flag", plus "needs_decision": "Richard") and recorded in the state
+#    file under "conflicts". See "REVISION 2026-12-14" below.]
+#
+# This script was self-tested only on in-memory synthetic fixtures.
+# It has NOT been run against live messages.
+#
+# REVISION 2026-12-14 (Richard's follow-up; rule five of tests/task_template.txt at 73902c7)
+#   AUDIT NOTE: before this revision this file contained NO sender-confirmation comments or
+#   code (the only "sender" text is the header field name "sender -> recipient"). No comment
+#   or docstring line has been deleted in this revision; superseded lines stay in place with
+#   a dated "superseded 2026-12-14" note beside them.
+#   1. WHAT IS HASHED (exact bytes). SHA-256 over the WHOLE MESSAGE:
+#        hash input = HEADER LINE bytes (all five fields, the commit field included; a single
+#                     CR that is part of a CRLF line ending removed) + 0x0A + PAYLOAD BODY bytes
+#                     exactly as received (no trimming, no newline translation, no BOM removal).
+#      For a message that uses an LF line ending this is exactly the file's bytes
+#      ("sha256sum FILE" gives the same value). Only a CRLF header line ending is normalised
+#      to LF (the old "CRLF tolerated as a line ending only" rule is kept). So two messages
+#      with identical text but different commits (or any different header field) now have
+#      different hashes. "hash" and the trusted-hash ledger use this same value.
+#   2. HASH MATCH IS RECOMMEND-ONLY. If one task ID has copies with different whole-message
+#      hashes, EVERY copy stays HELD and none is ever ACCEPTED or applied; all are flagged for
+#      Richard's decision (flag FLAGGED_FOR_RICHARD, needs_decision "Richard"). A copy whose hash
+#      equals the trusted hash is only RECORDED as "recommended" (naming the hash), still not
+#      applied. Arrival order and clock time never decide anything.
+#   3. LONE MESSAGE (no conflict seen): unchanged except for a settle window. No trusted hash ->
+#      HELD, then EXPIRED after --timeout (as before). Trusted hash differs -> FLAGGED_MISMATCH
+#      (as before). Trusted hash matches -> previously ACCEPTED at once; now HELD (recommended)
+#      for the --timeout window, and ACCEPTED only when it is checked again after that window and
+#      no differing copy of the same ID has appeared. Reason: accepting at first sight would
+#      bless whichever copy arrived first, which rule five/six forbid. Old behaviour: --timeout 0.
+#   4. COMPATIBILITY: trusted hashes recorded over the body only no longer match. The committed
+#      tests/trusted_hashes.json was empty ({"trusted_hashes": {}}), so nothing is invalidated.
+#
+# REVISION 2026-12-14 (b): RELEASE COMMAND (settle a conflict hold; built on 23a41af)
+#   python3 hash_check.py release "TASK_ID" (--keep MESSAGE_SHA256 | --reject-both)
+#                          --state STATE [--decision-log LOG] [--rule-version SHA7] [--now EPOCH]
+#   * Only for a task ID whose copies are held and FLAGGED_FOR_RICHARD (state["conflicts"]).
+#   * --keep H: copy H becomes ACCEPTED (state["accepted"], released_by Richard); every other copy
+#     of that ID is permanently REFUSED. --reject-both: every copy is permanently REFUSED.
+#   * The decision is stored in state["decisions"] and appended to an append-only JSON-lines
+#     decision log (open "a", flush, fsync): timestamp, task_id, decision, kept, refused,
+#     rule_version (RULE_VERSION, override --rule-version). The log line is written BEFORE state is
+#     saved, so a decision can never exist in state without a log record.
+#   * Refused (exit 4, state and log untouched): no conflict hold for the ID; ID already released
+#     or rejected; --keep names a hash that is not one of the held copies.
+#   * Afterwards check() returns REFUSED for any copy that is not the kept one (new copies of a
+#     decided ID too: the ID is closed; a new version needs a new task ID) and ACCEPTED for the kept one.
+#   * The 30 s lone-match settle window and the whole-message hash are unchanged.
+#
+# REVISION 2026-12-14 (c): VISIBILITY CONTRACT for conflict holds
+#   * Decision log = append-only JSON lines, each line hash-linked: "seq" (1,2,..) and "prev" =
+#     SHA-256 of the previous line's exact bytes (zeros for line 1). Line types: "hold" (written by
+#     'check' when a conflict is first flagged, or its set of copies changes), "settle" (written by
+#     'release'; carries "hold_sha256" = SHA-256 of the exact hold line it resolves), "accept" (an
+#     ordinary, non-conflicting acceptance). A settle cannot be written without its hold.
+#   * "verify --decision-log LOG [--expect-head SHA]" detects a missing hold, a broken link, an
+#     edited or reordered line. Tail edits/truncation need the head hash noted earlier.
+#   * "read --decision-log LOG [--after N]" is the PUBLIC read path: only settled resolutions and
+#     ordinary accepted messages, numbered densely (no gaps), hold lines never shown, fails closed if
+#     the chain does not verify. No HTTP endpoint is built.
+#   * "check" prints a PUBLIC view: a message in a conflict (and any HELD message) shows only
+#     status HELD, reason "not delivered yet; held N s of T s", no flag, no recommendation, no
+#     trusted hash. The hold, FLAGGED_FOR_RICHARD, needs_decision and recommended are visible only
+#     via "release status TASK_ID|--all --state STATE" and in the private state file.
+# ============================================================================
+"""GBE payload hash check.
+
+Message layout and hash scope
+-----------------------------
+message = header line + separator + payload body.
+* Read as raw bytes (binary); nothing is decoded or normalized.
+* The separator is the FIRST LF (0x0A). The header line is everything before
+  it, minus one immediately preceding CR if present (CRLF tolerated as a line
+  ending only).
+* The payload body is every byte after that first LF, exactly as received:
+  no newline normalization, no trimming, no trailing-newline stripping.
+* SHA-256 is computed over the payload body bytes only; header excluded.
+  [superseded 2026-12-14: SHA-256 is now computed over the whole message: the header line
+  (five fields, commit included; a CRLF line ending's CR removed) + LF + the payload body, raw.]
+* No LF at all -> FLAGGED_MALFORMED_HEADER (payload cannot be located).
+
+Header
+------
+UTF-8 decoded header text split on "|" must yield exactly five non-empty
+fields (task ID, sender->recipient, commit hash, task name, return type);
+otherwise FLAGGED_MALFORMED_HEADER. The task ID is the first field, stripped
+of surrounding spaces, used exactly (so "#14" and "14" are different keys).
+
+Trusted-hash ledger (in the repo: tests/trusted_hashes.json)
+-----------------------------------------------------------
+Default ledger: tests/trusted_hashes.json, i.e. "trusted_hashes.json" in the
+same directory as this script (resolved from the script's own location, not
+the current directory). Override with --ledger PATH.
+JSON object:  {"trusted_hashes": {"#14": "<64 hex sha256 of payload body>"}}
+  [superseded 2026-12-14: the value is the 64-hex SHA-256 of the WHOLE message (header line + LF +
+  body, see above); a body-only hash recorded earlier will not match. The file format is unchanged.]
+The committed tests/trusted_hashes.json starts as {"trusted_hashes": {}}.
+A missing ledger file, or a ledger that is "{}", means "no trusted hashes
+recorded" (everything holds).
+A ledger that is unreadable/invalid JSON is an error (exit 3), never a guess.
+
+Ledger integrity ("nobody can quietly edit")
+-------------------------------------------
+When the ledger is inside a git checkout, only its COMMITTED version (HEAD) is
+trusted:
+* The committed bytes are read with "git show HEAD:<path>".
+* "git status --porcelain --untracked-files=all -- <ledger>" must be empty.
+  If it shows the ledger modified, staged, deleted or untracked, the ledger is
+  treated as UNTRUSTED: it is ignored, messages whose ID would be looked up
+  stay HELD (they expire normally after the timeout), and a warning is printed
+  to stderr.
+* If the ledger is not in HEAD (never committed), it is UNTRUSTED the same way.
+* Every committed change to the ledger is visible in git history
+  (git log -- tests/trusted_hashes.json). Anyone who can push can still commit
+  a change; branch protection on main would be the remaining guard against
+  that. This script does not change any repo or GitHub settings.
+If the ledger is NOT inside a git checkout, git cannot vouch for it: a warning
+is printed and the file on disk is used as-is (fallback).
+If git is not installed or a git command fails, a warning is printed and the
+ledger is treated as UNTRUSTED (messages stay HELD) - fallback fails closed.
+--ledger-trust {auto,committed,disk} controls this: auto (default) as above;
+committed = always require the committed version; disk = skip the git check
+and use the file on disk (prints a warning).
+
+State file (--state, optional but needed across runs)
+----------------------------------------------------
+JSON: {"held": {"<task id>": {"<payload sha256>": <first_held_epoch>}},
+       "accepted": {"<task id>": {"payload_sha256": "...", "commit": "..."}},
+       "expired": {"<task id>": ["<payload sha256>", ...]}}
+  [added 2026-12-14: the hashes in "held", "accepted" and "expired" are whole-message hashes (the
+  accepted record key is "message_sha256"; the old key "payload_sha256" is no longer written).
+  New keys: "copies": {"<task id>": {"<message sha256>": {"commit": ..., "first_seen": epoch}}} and
+  "conflicts": {"<task id>": {"flag": "FLAGGED_FOR_RICHARD", "needs_decision": "Richard",
+  "hashes": [...], "commits": {...}, "recommended": "<hash>"|null, "recommended_applied": false,
+  "tiebreaker": "hash match"|null, "accepted_before_conflict": "<hash>"|null}}]
+  [added 2026-12-14 (b): "decisions": {"<task id>": {"decision": "keep"|"reject_both", "kept": "<hash>"|null,
+  "refused": [...], "timestamp": ..., "rule_version": "<7 hex>"}} written by the release command; see REVISION (b).]
+Without --state, state lives only for this process.
+
+Rules
+-----
+* First-arrival: task ID has no trusted hash yet -> HELD (not accepted).
+  The hold is timed from when this script first saw that (task ID, payload).
+  If the trusted hash appears before the timeout, the held payload is judged
+  normally on its next check. If --timeout seconds pass first -> EXPIRED;
+  an expired (task ID, payload) is never accepted afterwards, even if the
+  trusted hash appears later. Default timeout: 30 s (decided by Richard:
+  holds are short, seconds not minutes); override with --timeout SECONDS.
+  The timeout only expires holds; it is never a tiebreaker.
+  A hold only expires when the message is checked again; the script does not
+  run a timer by itself.
+  [superseded 2026-12-14 for the trusted-hash case: a lone copy whose hash matches the trusted hash
+  is no longer accepted at first sight; see the 2026-12-14 rules below. A conflicting ID is never
+  expired: its flag stays until Richard decides.]
+* Trusted hash present: payload hash == trusted -> ACCEPTED (recorded as the
+  last accepted record for that ID). Payload hash != trusted ->
+  FLAGGED_MISMATCH, not applied; the last accepted record is kept unchanged.
+  Clock and arrival order never decide anything.
+  [superseded 2026-12-14: hash == trusted is no longer applied at once, and a differing copy of the
+  same ID is no longer judged one message at a time; see the 2026-12-14 rules below.]
+* Same payload re-delivered with the same ID is judged the same way (hash
+  match), so duplicates are idempotent.
+
+Rules revised 2026-12-14 (these override the bullets above where they differ)
+-----------------------------------------------------------------------------
+* Deciding hash = SHA-256 of the whole message: header line (commit field included, CRLF's CR
+  removed) + LF + body, raw. Identical text with a different commit is a different message.
+* Same task ID, different whole-message hashes ("conflict"): ALL copies are HELD; none is ever
+  ACCEPTED or applied. Each result carries "flag": "FLAGGED_FOR_RICHARD" and
+  "needs_decision": "Richard", and the state file records the conflict under "conflicts".
+  If a copy's hash equals the trusted hash it is recorded as "recommended" (naming the hash) with
+  "recommended_applied": false; hash match is recommend-only. No trusted hash -> no recommendation.
+  Arrival order and clock time never matter; the outcome is the same in either order. Conflict
+  holds do not expire. Nothing asks anyone else to confirm; the decision is Richard's.
+* Lone message (no differing copy seen): no trusted hash -> HELD, EXPIRED after --timeout; hash
+  differs from trusted -> FLAGGED_MISMATCH; hash equals trusted -> HELD (recommended) for the
+  --timeout window, then ACCEPTED on the next check if no differing copy appeared (--timeout 0
+  accepts immediately). A differing copy arriving after such an ACCEPTED is held and flagged, and
+  the conflict record notes "accepted_before_conflict"; the earlier acceptance is not undone.
+
+CLI
+---
+  python3 hash_check.py check MESSAGE_FILE [--ledger LEDGER] [--state STATE]
+                              [--timeout SECONDS] [--now EPOCH]
+                              [--ledger-trust auto|committed|disk]
+  (default ledger: trusted_hashes.json next to this script)
+  python3 hash_check.py hash MESSAGE_FILE        (print payload SHA-256 only)
+  python3 hash_check.py --self-test              (in-memory synthetic fixtures)
+Exit code: 0 ACCEPTED, 1 HELD, 2 FLAGGED_* or EXPIRED, 3 usage/IO/ledger error.
+  [added 2026-12-14: a HELD copy that is part of a conflict also exits 1; read the "flag" field.]
+"""
+import argparse
+import copy
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+DEFAULT_TIMEOUT = 30  # seconds; decided by Richard (holds are seconds, not minutes)
+DEFAULT_LEDGER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trusted_hashes.json")
+
+ACCEPTED = "ACCEPTED"
+HELD = "HELD"
+FLAGGED_MISMATCH = "FLAGGED_MISMATCH"
+FLAGGED_MALFORMED_HEADER = "FLAGGED_MALFORMED_HEADER"
+EXPIRED = "EXPIRED"
+
+EXIT = {ACCEPTED: 0, HELD: 1, FLAGGED_MISMATCH: 2, FLAGGED_MALFORMED_HEADER: 2, EXPIRED: 2}
+
+# Added 2026-12-14 (b): release command. REFUSED = copy permanently refused by a release decision.
+REFUSED = "REFUSED"
+EXIT[REFUSED] = 2
+EXIT_RELEASE_REFUSED = 4   # release command declined (state and log untouched)
+EXIT_VERIFY_FAILED = 5     # decision log failed verification (verify) / read refused to serve (read)
+# Commit (7-char short hash) of the rule version in force; written into every decision log entry.
+# Bump when the rules change (override per call with: release ... --rule-version SHA7).
+RULE_VERSION = "23a41af"
+
+# Added 2026-12-14: flag carried on HELD results (and in state["conflicts"]) when one task ID has
+# copies with different whole-message hashes. Not a status; exit code stays that of HELD (1).
+FLAG_FOR_RICHARD = "FLAGGED_FOR_RICHARD"
+NEEDS_DECISION = "Richard"
+
+
+class LedgerError(Exception):
+    pass
+
+
+def split_message(data: bytes):
+    """Return (header_bytes, payload_bytes) or (None, None) if there is no LF."""
+    i = data.find(b"\n")
+    if i < 0:
+        return None, None
+    header = data[:i]
+    if header.endswith(b"\r"):
+        header = header[:-1]
+    return header, data[i + 1:]
+
+
+def payload_sha256(payload: bytes) -> str:
+    # Since 2026-12-14 this body-only hash is informational only (printed as "payload_sha256");
+    # decisions use message_sha256() below.
+    return hashlib.sha256(payload).hexdigest()
+
+
+def message_sha256(data: bytes) -> str:
+    """Added 2026-12-14. SHA-256 over the WHOLE message: header line bytes (all five fields,
+    commit included; a single CR that is part of a CRLF line ending removed) + 0x0A + payload
+    body bytes exactly as received. For an LF-terminated header this equals sha256 of the raw
+    file. Returns None if there is no LF (no header/body split is possible)."""
+    header, payload = split_message(data)
+    if header is None:
+        return None
+    return hashlib.sha256(header + b"\n" + payload).hexdigest()
+
+
+def parse_header(header: bytes):
+    """Return (task_id, commit_field, None) or (None, None, reason)."""
+    try:
+        text = header.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return None, None, "header is not valid UTF-8"
+    fields = text.split("|")
+    if len(fields) != 5:
+        return None, None, "expected 5 fields separated by '|', found %d" % len(fields)
+    fields = [f.strip() for f in fields]
+    empty = [n + 1 for n, f in enumerate(fields) if not f]
+    if empty:
+        return None, None, "empty field(s): %s" % ", ".join(map(str, empty))
+    return fields[0], fields[2], None
+
+
+def _is_hex64(s) -> bool:
+    return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdefABCDEF" for c in s)
+
+
+def parse_ledger_text(text, path):
+    try:
+        obj = json.loads(text)
+    except ValueError as e:
+        raise LedgerError("cannot parse ledger %s: %s" % (path, e))
+    # "{}" is a valid ledger with no trusted hashes recorded yet.
+    th = obj.get("trusted_hashes", {}) if isinstance(obj, dict) else None
+    if not isinstance(th, dict):
+        raise LedgerError("ledger must be {\"trusted_hashes\": {task_id: sha256}}")
+    out = {}
+    for k, v in th.items():
+        if not _is_hex64(v):
+            raise LedgerError("ledger entry for %r is not a 64-hex SHA-256" % k)
+        out[str(k).strip()] = v.lower()
+    return out
+
+
+def load_ledger(path):
+    if path is None or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as e:
+        raise LedgerError("cannot read ledger %s: %s" % (path, e))
+    return parse_ledger_text(text, path)
+
+
+def _git(args, cwd):
+    return subprocess.run(["git"] + args, cwd=cwd, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, timeout=20)
+
+
+def ledger_trust(path, mode="auto"):
+    """Decide which ledger bytes may be trusted.
+
+    Returns (ledger_dict, trusted_bool, note). trusted_bool False means the
+    ledger must be ignored (treated as empty -> messages stay HELD).
+    """
+    disk_exists = os.path.exists(path)
+    if mode == "disk":
+        return load_ledger(path), True, "WARNING: --ledger-trust disk: git check skipped; using %s on disk as-is" % path
+    if shutil.which("git") is None:
+        return {}, False, "WARNING: git not found; cannot verify the ledger is committed; ledger treated as UNTRUSTED (messages stay HELD)"
+    folder = os.path.dirname(os.path.abspath(path))
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)
+    try:
+        r = _git(["rev-parse", "--show-toplevel"], folder)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {}, False, "WARNING: git failed (%s); ledger treated as UNTRUSTED (messages stay HELD)" % e
+    if r.returncode != 0:
+        if mode == "committed":
+            return {}, False, "WARNING: %s is not inside a git checkout; committed version required; ledger treated as UNTRUSTED (messages stay HELD)" % path
+        return load_ledger(path), True, "WARNING: %s is not inside a git checkout; cannot verify it is committed; using the file on disk as-is (fallback)" % path
+    top = r.stdout.decode("utf-8", "replace").strip()
+    rel = os.path.relpath(os.path.abspath(path), top).replace(os.sep, "/")
+    try:
+        st = _git(["status", "--porcelain", "--untracked-files=all", "--", rel], top)
+        head = _git(["show", "HEAD:" + rel], top)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {}, False, "WARNING: git failed (%s); ledger treated as UNTRUSTED (messages stay HELD)" % e
+    if st.returncode != 0:
+        return {}, False, "WARNING: git status failed; ledger treated as UNTRUSTED (messages stay HELD)"
+    dirty = st.stdout.decode("utf-8", "replace").strip()
+    if dirty:
+        return {}, False, "WARNING: ledger %s is modified/uncommitted (%s); untrusted, ignored; messages stay HELD" % (rel, dirty.replace("\n", "; "))
+    if head.returncode != 0:
+        if not disk_exists:
+            return {}, True, "ledger %s does not exist (committed or on disk); no trusted hashes" % rel
+        return {}, False, "WARNING: ledger %s is not committed in HEAD; untrusted; messages stay HELD" % rel
+    return parse_ledger_text(head.stdout.decode("utf-8"), "HEAD:" + rel), True, "ledger %s: using committed version (HEAD), clean" % rel
+
+
+def empty_state():
+    # 2026-12-14: added "copies" and "conflicts" (see docstring); old state files still load.
+    # 2026-12-14 (b): added "decisions" (release outcomes).
+    return {"held": {}, "accepted": {}, "expired": {}, "copies": {}, "conflicts": {}, "decisions": {}}
+
 
 def load_state(path):
     if path and os.path.exists(path):
