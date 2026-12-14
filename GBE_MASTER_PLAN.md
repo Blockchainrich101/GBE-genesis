@@ -18,16 +18,16 @@ The filename is the label on the door, not a field inside the line.
 |---|------|----------------|
 | 1 | **One writer per file**, claimed in the task line before writing starts. | `tests/task_template.txt` |
 | 2 | **Findings only.** Reviewers return findings, never a competing version. | `tests/task_template.txt` |
-| 3 | **Same ID, different payload is flagged.** A task ID arriving again with different text or a different commit is flagged, not silently applied. | `tests/task_template.txt` |
+| 3 | **Same ID, different payload: hold both, flag Richard, hash match decides.** Sender confirmation drops out entirely. | `tests/task_template.txt` |
 | 4 | **Hash-match tiebreaker.** The payload whose hash matches the trusted hash wins. The other is flagged, not applied. Never clock time or arrival order. | `tests/task_template.txt`, `tests/hash_check.py` |
 | 5 | **First-arrival hold.** A message arriving before its trusted hash exists in the repo is held, not accepted, and expires after 30 seconds. | `tests/hash_check.py` (not yet written into the template) |
 | 6 | **Missing-field flag.** A task line missing any of the five fields is flagged and not acted on. | `tests/task_template.txt`, `tests/hash_check.py` |
 
 The template file also keeps two working notes. Every relayed message carries the header, so stale or duplicate messages are flagged on sight. Start with two instances, and add a third only when it catches what the first two miss.
 
-**Known conflict to settle:** the template still says that, for a same-ID conflict, the receiver waits until the sender confirms which version stands. That overlaps with the hash-match tiebreaker. Decide whether hash match replaces sender confirmation or comes before it.
+**Settled (commit `73902c7`):** for a same-ID conflict, both payloads are held and flagged to Richard, and hash match decides. The earlier sender-confirmation rule was removed from the template.
 
-Template commits: `21aac9e` (same-ID flag and missing-field rules) and `67e022e` (hash-match tiebreaker).
+Current template version: `73902c7` (rule five rewritten: hold both, flag Richard, hash match decides). Earlier template commits: `21aac9e` (same-ID flag and missing-field rules) and `67e022e` (hash-match tiebreaker).
 
 ---
 
