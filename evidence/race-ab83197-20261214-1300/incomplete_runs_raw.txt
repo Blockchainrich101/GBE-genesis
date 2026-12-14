@@ -1,0 +1,203 @@
+# Raw records for the incomplete runs of the stale-write-ab83197 race (100 requested, 96 completed, gate FAILURE), 2026-12-14 13:00:55 CST, LAPTOP-OU9T9673.
+# Source: evidence.zip sha256 7d652cd8d5cb995cac2cd4d94723edf27538209d7a7a4da747e9854a692e0b30. Lines starting with '#' were added as labels; everything else is copied byte for byte.
+# Runs: 11, 26, 52, 95. Richard has not yet named the other two rows; they are not included.
+
+# ===== results.csv: header + rows for runs 11, 26, 52, 95 =====
+run,spawned_first,completed,accepted,refused,first_witness,witness_seq_in_file,witness_order_ok,second_witness_saw,probe,probe_ok,contention,loser_wait_us,release_to_acquire_us,release_skew_us,exit_A,exit_B,final_file,final_sha256,verdict,notes
+11,A,False,,,,,,,,,,,,,,,,,FAIL,run did not complete; driver exception JSONDecodeError('Expecting value: line 1 column 1 (char 0)')
+26,B,False,?,?,?,,False,,?,,?,,,151,3,0,?,,FAIL,unexpected log shape (6 records)
+52,B,False,?,?,?,,False,,?,,?,,,16,3,0,?,,FAIL,unexpected log shape (6 records)
+95,A,False,?,?,?,,False,,?,,?,,,387,0,3,?,,FAIL,unexpected log shape (6 records)
+
+# ===== run_011  process IDs (from parseable lines): A=20420, B=6416, setup=1480 =====
+# ----- run_011/lock_log.jsonl (sha256 4c9dcd801e1a13d2efbc048181560b14f2a5e42bff916fe84278dd39745cfa1f) -----
+{"summary": "STAGED: seed target.txt at version 1, log initialised, no writes yet", "event": "staged", "sha256_seed": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_seed": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "pid": 1480, "logged_at": "2026-12-14T13:01:01.992002-06:00"}
+{"summary": "WRITER A read version 1 (sha256 f3dcb024608b)", "event": "read", "writer": "A", "pid": 20420, "read_version": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "read_at": "2026-12-14T13:01:02.168306-06:00", "logged_at": "2026-12-14T13:01:02.168306-06:00"}
+{"summary": "WRITER B read version 1 (sha256 f3dcb024608b)", "event": "read", "writer": "B", "pid": 6416, "read_version": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "read_at": "2026-12-14T13:01:02.189291-06:00", "logged_at": "2026-12-14T13:01:02.189291-06:00"}
+{"summary": "THRESHOLD WITNESS: writer B claims v1, file is at v1 under the lock (sha256 f3dcb024608b) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "B", "pid": 6416, "claimed_version": 1, "actual_version_read": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read_under_lock": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "witnessed_at": "2026-12-14T13:01:02.192261-06:00", "witnessed_at_ns": 1797274862192261200, "witness_id": "6416-1797274862192261200", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:02.192900-06:00"}
+{"summary": "THRESHOLD WITNESS: writer A claims v1, file is at v2 under the lock (sha256 cd7b5d114daa) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "A", "pid": 20420, "claimed_version": 1, "actual_version_read": 2, "sha256_read": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_read_under_lock": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "witnessed_at": "2026-12-14T13:01:02.205055-06:00", "witnessed_at_ns": 1797274862205055000, "witness_id": "20420-1797274862205055000", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:02.205055-06:00"}
+daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: B\ncontent: B compare-and-swap update written first\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "6416-1797274862192261200", "witness_seq": 2, "witness_logged_before_decision": true, "new_version": 2, "logged_at": "2026-12-14T13:01:02.205055-06:00"}
+{"summary": "WRITER A claimed v1, file is at v2 under the lock -> REFUSED (version mismatch)", "event": "cas_attempt", "writer": "A", "pid": 20420, "outcome": "REFUSED", "claimed_version": 1, "current_version_seen_under_lock": 2, "reason": "version mismatch", "attempt_started_at": "2026-12-14T13:01:02.192261-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:02.205055-06:00", "lock_released_at": "2026-12-14T13:01:02.209343-06:00", "refused_at": "2026-12-14T13:01:02.209343-06:00", "sha256_before": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_before": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "sha256_after": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: A\ncontent: A stale update based on the version A read, must not be applied\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "20420-1797274862205055000", "witness_seq": 2, "witness_logged_before_decision": true, "actual_current_version": 2, "logged_at": "2026-12-14T13:01:02.209752-06:00"}
+# ----- run_011/meta.json -----
+{
+ "run": 11,
+ "spawned_first": "A",
+ "spawn_order": [
+  "A",
+  "B"
+ ],
+ "exit_codes": {
+  "B": 0,
+  "A": 3
+ },
+ "errors": {},
+ "release_perf_ns": {
+  "A": 152006691483200,
+  "B": 152006691637800
+ },
+ "release_skew_us": 154
+}
+# ----- run_011/child_output.txt -----
+===== writer A (exit 3) =====
+[1;36m=== WRITER A ===[0m
+LEFT pane - will claim STALE version 1, expected REFUSED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer A's compare-and-swap ... [1;31mREFUSED[0m   writer A claimed v1 but file is at v2: version mismatch
+file untouched by A.
+
+(done - press Enter to close this pane) 
+===== writer B (exit 0) =====
+[1;33m=== WRITER B ===[0m
+MIDDLE pane - clean write version 1 -> 2, expected ACCEPTED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer B's compare-and-swap ... [1;32mACCEPTED[0m  writer B claimed v1, file was v1, now v2
+
+(done - press Enter to close this pane) 
+
+# ===== run_026  process IDs (from parseable lines): A=18092, B=17692, setup=11432 =====
+# ----- run_026/lock_log.jsonl (sha256 aba8f40b740d41916aa784389d7e79b632e251386ffb3798f2f377be1b7ca093) -----
+{"summary": "STAGED: seed target.txt at version 1, log initialised, no writes yet", "event": "staged", "sha256_seed": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_seed": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "pid": 11432, "logged_at": "2026-12-14T13:01:07.579855-06:00"}
+{"summary": "WRITER A read version 1 (sha256 f3dcb024608b)", "event": "read", "writer": "A", "pid": 18092, "read_version": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "read_at": "2026-12-14T13:01:07.809762-06:00", "logged_at": "2026-12-14T13:01:07.809907-06:00"}
+{"summary": "THRESHOLD WITNESS: writer B claims v1, file is at v1 under the lock (sha256 f3dcb024608b) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "B", "pid": 17692, "claimed_version": 1, "actual_version_read": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read_under_lock": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "witnessed_at": "2026-12-14T13:01:07.821881-06:00", "witnessed_at_ns": 1797274867821880900, "witness_id": "17692-1797274867821880900", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:07.821880-06:00"}
+{"summary": "WRITER B claimed v1, file is at v1 under the lock -> ACCEPTED", "event": "cas_attempt", "writer": "B", "pid": 17692, "outcome": "ACCEPTED", "claimed_version": 1, "current_version_seen_under_lock": 1, "reason": null, "attempt_started_at": "2026-12-14T13:01:07.821880-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:07.821880-06:00", "lock_released_at": "2026-12-14T13:01:07.830794-06:00", "refused_at": null, "sha256_before": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_before": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "sha256_after": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: B\ncontent: B compare-and-swap update written first\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "17692-1797274867821880900", "witness_seq": 2, "witness_logged_before_decision": true, "new_version": 2, "logged_at": "2026-12-14T13:01:07.830794-06:00"}
+{"summary": "THRESHOLD WITNESS: writer A claims v1, file is at v2 under the lock (sha256 cd7b5d114daa) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "A", "pid": 18092, "claimed_version": 1, "actual_version_read": 2, "sha256_read": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_read_under_lock": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "witnessed_at": "2026-12-14T13:01:07.833308-06:00", "witnessed_at_ns": 1797274867833307400, "witness_id": "18092-1797274867833307400", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:07.833307-06:00"}
+{"summary": "WRITER A claimed v1, file is at v2 under the lock -> REFUSED (version mismatch)", "event": "cas_attempt", "writer": "A", "pid": 18092, "outcome": "REFUSED", "claimed_version": 1, "current_version_seen_under_lock": 2, "reason": "version mismatch", "attempt_started_at": "2026-12-14T13:01:07.821880-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:07.833307-06:00", "lock_released_at": "2026-12-14T13:01:07.836318-06:00", "refused_at": "2026-12-14T13:01:07.836318-06:00", "sha256_before": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_before": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "sha256_after": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: A\ncontent: A stale update based on the version A read, must not be applied\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "18092-1797274867833307400", "witness_seq": 2, "witness_logged_before_decision": true, "actual_current_version": 2, "logged_at": "2026-12-14T13:01:07.837370-06:00"}
+# ----- run_026/meta.json -----
+{
+ "run": 26,
+ "spawned_first": "B",
+ "spawn_order": [
+  "B",
+  "A"
+ ],
+ "exit_codes": {
+  "B": 0,
+  "A": 3
+ },
+ "errors": {},
+ "release_perf_ns": {
+  "B": 152012321368900,
+  "A": 152012321520700
+ },
+ "release_skew_us": 151
+}
+# ----- run_026/child_output.txt -----
+===== writer A (exit 3) =====
+[1;36m=== WRITER A ===[0m
+LEFT pane - will claim STALE version 1, expected REFUSED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer A's compare-and-swap ... [1;31mREFUSED[0m   writer A claimed v1 but file is at v2: version mismatch
+file untouched by A.
+
+(done - press Enter to close this pane) 
+===== writer B (exit 0) =====
+[1;33m=== WRITER B ===[0m
+MIDDLE pane - clean write version 1 -> 2, expected ACCEPTED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer B's compare-and-swap ... [1;32mACCEPTED[0m  writer B claimed v1, file was v1, now v2
+
+(done - press Enter to close this pane) 
+
+# ===== run_052  process IDs (from parseable lines): A=21236, B=16632, setup=20980 =====
+# ----- run_052/lock_log.jsonl (sha256 3f098485380bdcec2bb75a022bcd5cb4033b3308da844884bde5984c86a5b068) -----
+{"summary": "STAGED: seed target.txt at version 1, log initialised, no writes yet", "event": "staged", "sha256_seed": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_seed": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "pid": 20980, "logged_at": "2026-12-14T13:01:17.809851-06:00"}
+{"summary": "WRITER B read version 1 (sha256 f3dcb024608b)", "event": "read", "writer": "B", "pid": 16632, "read_version": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "read_at": "2026-12-14T13:01:18.004368-06:00", "logged_at": "2026-12-14T13:01:18.004368-06:00"}
+{"summary": "THRESHOLD WITNESS: writer B claims v1, file is at v1 under the lock (sha256 f3dcb024608b) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "B", "pid": 16632, "claimed_version": 1, "actual_version_read": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read_under_lock": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "witnessed_at": "2026-12-14T13:01:18.010368-06:00", "witnessed_at_ns": 1797274878010367900, "witness_id": "16632-1797274878010367900", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:18.010633-06:00"}
+{"summary": "WRITER B claimed v1, file is at v1 under the lock -> ACCEPTED", "event": "cas_attempt", "writer": "B", "pid": 16632, "outcome": "ACCEPTED", "claimed_version": 1, "current_version_seen_under_lock": 1, "reason": null, "attempt_started_at": "2026-12-14T13:01:18.009862-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:18.010367-06:00", "lock_released_at": "2026-12-14T13:01:18.019771-06:00", "refused_at": null, "sha256_before": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_before": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "sha256_after": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: B\ncontent: B compare-and-swap update written first\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "16632-1797274878010367900", "witness_seq": 2, "witness_logged_before_decision": true, "new_version": 2, "logged_at": "2026-12-14T13:01:18.020745-06:00"}
+{"summary": "THRESHOLD WITNESS: writer A claims v1, file is at v2 under the lock (sha256 cd7b5d114daa) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "A", "pid": 21236, "claimed_version": 1, "actual_version_read": 2, "sha256_read": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_read_under_lock": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "witnessed_at": "2026-12-14T13:01:18.021044-06:00", "witnessed_at_ns": 1797274878021044500, "witness_id": "21236-1797274878021044500", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:18.021044-06:00"}
+{"summary": "WRITER A claimed v1, file is at v2 under the lock -> REFUSED (version mismatch)", "event": "cas_attempt", "writer": "A", "pid": 21236, "outcome": "REFUSED", "claimed_version": 1, "current_version_seen_under_lock": 2, "reason": "version mismatch", "attempt_started_at": "2026-12-14T13:01:18.009862-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:18.021044-06:00", "lock_released_at": "2026-12-14T13:01:18.025582-06:00", "refused_at": "2026-12-14T13:01:18.025187-06:00", "sha256_before": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_before": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "sha256_after": "cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979", "content_after": "version: 2\nwriter: B\ncontent: B compare-and-swap update written first\n", "content_attempted": "writer: A\ncontent: A stale update based on the version A read, must not be applied\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "21236-1797274878021044500", "witness_seq": 2, "witness_logged_before_decision": true, "actual_current_version": 2, "logged_at": "2026-12-14T13:01:18.025582-06:00"}
+# ----- run_052/meta.json -----
+{
+ "run": 52,
+ "spawned_first": "B",
+ "spawn_order": [
+  "B",
+  "A"
+ ],
+ "exit_codes": {
+  "B": 0,
+  "A": 3
+ },
+ "errors": {},
+ "release_perf_ns": {
+  "A": 152022509686600,
+  "B": 152022509703100
+ },
+ "release_skew_us": 16
+}
+# ----- run_052/child_output.txt -----
+===== writer A (exit 3) =====
+[1;36m=== WRITER A ===[0m
+LEFT pane - will claim STALE version 1, expected REFUSED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer A's compare-and-swap ... [1;31mREFUSED[0m   writer A claimed v1 but file is at v2: version mismatch
+file untouched by A.
+
+(done - press Enter to close this pane) 
+===== writer B (exit 0) =====
+[1;33m=== WRITER B ===[0m
+MIDDLE pane - clean write version 1 -> 2, expected ACCEPTED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer B's compare-and-swap ... [1;32mACCEPTED[0m  writer B claimed v1, file was v1, now v2
+
+(done - press Enter to close this pane) 
+
+# ===== run_095  process IDs (from parseable lines): A=21008, B=7192, setup=1748 =====
+# ----- run_095/lock_log.jsonl (sha256 2239a44edad90c8cde655b929b793f63927c7395ae5507c45e6c9e7ae11e373f) -----
+{"summary": "STAGED: seed target.txt at version 1, log initialised, no writes yet", "event": "staged", "sha256_seed": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_seed": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "pid": 1748, "logged_at": "2026-12-14T13:01:36.038709-06:00"}
+{"summary": "WRITER A read version 1 (sha256 f3dcb024608b)", "event": "read", "writer": "A", "pid": 21008, "read_version": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "read_at": "2026-12-14T13:01:36.292624-06:00", "logged_at": "2026-12-14T13:01:36.293370-06:00"}
+{"summary": "THRESHOLD WITNESS: writer A claims v1, file is at v1 under the lock (sha256 f3dcb024608b) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "A", "pid": 21008, "claimed_version": 1, "actual_version_read": 1, "sha256_read": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_read_under_lock": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "witnessed_at": "2026-12-14T13:01:36.303252-06:00", "witnessed_at_ns": 1797274896303251900, "witness_id": "21008-1797274896303251900", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:36.303251-06:00"}
+{"summary": "WRITER A claimed v1, file is at v1 under the lock -> ACCEPTED", "event": "cas_attempt", "writer": "A", "pid": 21008, "outcome": "ACCEPTED", "claimed_version": 1, "current_version_seen_under_lock": 1, "reason": null, "attempt_started_at": "2026-12-14T13:01:36.302182-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:36.303181-06:00", "lock_released_at": "2026-12-14T13:01:36.311435-06:00", "refused_at": null, "sha256_before": "f3dcb024608bf8dd199df34ced6b90271a4f038cb82c8f2ae657e510a698eafc", "content_before": "version: 1\nwriter: setup\ncontent: known starting state for GBE stale-write demo\n", "sha256_after": "64f1b613d129010ff92c1af9e6ccfd1cc773bc5535b353d838d7dd982c23e125", "content_after": "version: 2\nwriter: A\ncontent: A stale update based on the version A read, must not be applied\n", "content_attempted": "writer: A\ncontent: A stale update based on the version A read, must not be applied\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "21008-1797274896303251900", "witness_seq": 2, "witness_logged_before_decision": true, "new_version": 2, "logged_at": "2026-12-14T13:01:36.311665-06:00"}
+{"summary": "THRESHOLD WITNESS: writer B claims v1, file is at v2 under the lock (sha256 64f1b613d129) - logged before the commit-or-refuse decision", "event": "threshold_witness", "writer": "B", "pid": 7192, "claimed_version": 1, "actual_version_read": 2, "sha256_read": "64f1b613d129010ff92c1af9e6ccfd1cc773bc5535b353d838d7dd982c23e125", "content_read_under_lock": "version: 2\nwriter: A\ncontent: A stale update based on the version A read, must not be applied\n", "witnessed_at": "2026-12-14T13:01:36.314822-06:00", "witnessed_at_ns": 1797274896314821600, "witness_id": "7192-1797274896314821600", "witness_seq": 1, "lock_held": true, "logged_at": "2026-12-14T13:01:36.314821-06:00"}
+{"summary": "WRITER B claimed v1, file is at v2 under the lock -> REFUSED (version mismatch)", "event": "cas_attempt", "writer": "B", "pid": 7192, "outcome": "REFUSED", "claimed_version": 1, "current_version_seen_under_lock": 2, "reason": "version mismatch", "attempt_started_at": "2026-12-14T13:01:36.302182-06:00", "lock_file": "target.txt.lock", "lock_acquired_at": "2026-12-14T13:01:36.314515-06:00", "lock_released_at": "2026-12-14T13:01:36.319526-06:00", "refused_at": "2026-12-14T13:01:36.318787-06:00", "sha256_before": "64f1b613d129010ff92c1af9e6ccfd1cc773bc5535b353d838d7dd982c23e125", "content_before": "version: 2\nwriter: A\ncontent: A stale update based on the version A read, must not be applied\n", "sha256_after": "64f1b613d129010ff92c1af9e6ccfd1cc773bc5535b353d838d7dd982c23e125", "content_after": "version: 2\nwriter: A\ncontent: A stale update based on the version A read, must not be applied\n", "content_attempted": "writer: B\ncontent: B compare-and-swap update written first\n", "probe_while_lock_held": "blocked (PermissionError errno 13)", "probe_after_lock_released": "acquired (lock was NOT held by anyone else)", "witness_id": "7192-1797274896314821600", "witness_seq": 2, "witness_logged_before_decision": true, "actual_current_version": 2, "logged_at": "2026-12-14T13:01:36.319526-06:00"}
+# ----- run_095/meta.json -----
+{
+ "run": 95,
+ "spawned_first": "A",
+ "spawn_order": [
+  "A",
+  "B"
+ ],
+ "exit_codes": {
+  "B": 3,
+  "A": 0
+ },
+ "errors": {},
+ "release_perf_ns": {
+  "A": 152040802460400,
+  "B": 152040802848300
+ },
+ "release_skew_us": 387
+}
+# ----- run_095/child_output.txt -----
+===== writer A (exit 0) =====
+[1;36m=== WRITER A ===[0m
+LEFT pane - will claim STALE version 1, expected REFUSED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer A's compare-and-swap ... [1;32mACCEPTED[0m  writer A claimed v1, file was v1, now v2
+
+(done - press Enter to close this pane) 
+===== writer B (exit 3) =====
+[1;33m=== WRITER B ===[0m
+MIDDLE pane - clean write version 1 -> 2, expected ACCEPTED
+ARMED: already read version 1. Nothing written yet.
+Order: B is pressed FIRST, then A.
+
+>>> Press Enter to attempt writer B's compare-and-swap ... [1;31mREFUSED[0m   writer B claimed v1 but file is at v2: version mismatch
+file untouched by A.
+
+(done - press Enter to close this pane) 
