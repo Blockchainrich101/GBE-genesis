@@ -61,8 +61,8 @@ The partition test asks one question: does the compare-and-swap gate still refus
 | **Held write** | A write request that has been sent or staged but has no final outcome yet, for example because the wire is partitioned or its decision was lost. |
 | **Final outcome** | One of: ACCEPTED, REFUSED, merged cleanly, or conflict-flagged. A timeout or a missing answer is not a final outcome. |
 | **Divergent write** | A write that, when the partition heals, is based on a version or state that differs from the other side's current state. This includes writes accepted, held or staged on either side during the partition, and writes that arrive out of order because of reordering. |
-| **Merged cleanly** | A divergent write is applied without discarding any other accepted write. Either it does not conflict with the current state (the version it claims is still current and it is applied by the gate), or it is combined with the current state by a merge rule fixed and written down before the run. The result and the merge are logged. |
-| **Conflict-flagged** | A divergent write that cannot be merged cleanly is held, not applied, and flagged for Richard, following the template rule for same-ID conflicts: hold both, flag Richard, hash match decides, never clock time or arrival order (\`GBE_MASTER_PLAN.md\` section 1, \`tests/task_template.txt\`). The flag is logged with the request ID. |
+| **Merged cleanly** | Outcome (b) of the merge rule: the divergent write merges to identical final state on both sides, and the merge itself is logged. **Merge rule (decided):** "A merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. Anything between those two — partial merge, silent discard, or one side's version winning by default — fails the rule by definition." The three named failure modes, a partial merge, a silent discard, and one side's version winning by default, are failures. |
+| **Conflict-flagged** | A divergent write that cannot be merged cleanly is held, not applied, and flagged for Richard, with both payloads preserved (outcome (a) of the merge rule), following the template rule for same-ID conflicts: hold both, flag Richard, hash match decides, never clock time or arrival order (\`GBE_MASTER_PLAN.md\` section 1, \`tests/task_template.txt\`). The flag is logged with the request ID. |
 | **Silent drop** | A write, held or divergent, that ends with no logged final outcome, or that disappears from the logs or from both sides' state without a record. |
 | **Heal** | The point at which the injected fault is removed and the wire is clean again (section 7). |
 | **Reconciliation ledger** | The per-write table of reconciliation outcomes, one row per held or divergent write (section 7.3). |
@@ -203,7 +203,7 @@ For case 2c (full cut), also:
 ### 8.3 Phase 3 (after the partition heals)
 1. **Same final state:** machine 1 and machine 2 hold the same final state (same version, same sha256).
 2. **Every held write accounted for:** each held write ends in a logged, traceable final outcome. None silently vanish.
-3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. Any divergent write with neither outcome fails the test, unless it is recorded as a surprise in the reconciliation ledger (7.3) and examined before the verdict.
+3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. **Merge rule (decided, section 3):** "A merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. Anything between those two — partial merge, silent discard, or one side's version winning by default — fails the rule by definition." So each divergent write must either surface as a flagged conflict with both payloads preserved, or merge to identical final state with the merge itself logged. A partial merge, a silent discard, or one side's version winning by default fails the test. Any divergent write with neither outcome fails the test, unless it is recorded as a surprise in the reconciliation ledger (7.3) and examined before the verdict.
 4. **Reconciliation ledger complete:** every held and divergent write has a row in the reconciliation ledger, and every row has either a planned outcome (accepted, refused, merged cleanly or conflict-flagged) or a logged surprise entry. No row is left without an outcome.
 5. **Surprises examined:** every entry in the surprise column has been examined, and the examination and its finding are recorded.
 6. Records remain intact through the heal and reconciliation.
@@ -232,7 +232,7 @@ Richard judges the final result. The test delivers the files and logs.
 
 ## 10. Procedure summary
 
-1. Write down: the run count, confirmed at 100 runs per phase and per fault case; the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is still open (section 14).
+1. Write down: the run count, confirmed at 100 runs per phase and per fault case; the decided fault patterns (random loss at about 10 percent; reordering with jittery delay, values set at build time; a full cut of about 30 seconds that then heals, with both machines writing during the cut); and the merge rule for "merged cleanly", which is decided (section 3).
 2. Record sha256 of the writer, gate and peer files.
 3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
 4. Run phase 2a (drops). Judge it (8.2).
@@ -285,7 +285,7 @@ No results. The partition test has not been built or run. Unverified items are l
 ## 14. Open items
 
 1. *Decided:* fault patterns are random loss at about 10 percent (2a), reordering with jittery delay (2b, delay and jitter values set at build time and recorded with the evidence), and a full cut of about 30 seconds that then heals, with both machines writing during the cut (2c). Run count (confirmed): 100 runs per phase and per fault case, matching the 100-run local race (\`evidence/race-ab83197-20261214-1300\`) for comparability across both tests (sections 4, 5 and 6).
-2. The merge rule used to decide "merged cleanly".
+2. *Decided:* the merge rule for "merged cleanly": a merge is clean only if every divergent write either (a) surfaces as a flagged conflict with both payloads preserved, or (b) merges to identical final state with the merge itself logged. A partial merge, a silent discard, or one side's version winning by default fails the rule by definition (section 3, applied in section 8.3).
 3. *Decided:* machine 1 (writer and gate) is the HP, and machine 2 (far-end peer) is the Lenovo (section 2).
 4. *Decided:* fault injection is preferred on a Linux box between the two machines running netem, with Clumsy as the fallback on pure Windows. Nothing is built (section 6).
 5. **Open: whether an examined surprise can still pass.** If no, the surprise column is a wall, not a ledger. If yes, it is the place the system admits it was wrong and kept going. Richard's rule as stated: "Anything else counts as a conflict and both copies are held." Not decided; sections 8.3 and 8.4 are unchanged pending this decision.
