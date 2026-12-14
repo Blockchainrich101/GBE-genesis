@@ -110,8 +110,8 @@ def main():
         settle = json.loads(lines[1]) if len(lines) > 1 else {}
         rec("log holds the hold line then the settle line, in order", len(lines) == 2 and json.loads(lines[0]).get("type") == "hold" and settle.get("type") == "settle")
         rec("settle line carries the sha256 of the exact hold line and chains to it", settle.get("hold_sha256") == hold_sha and settle.get("prev") == hold_sha)
-        rec("log entry has timestamp (ISO UTC) and rule version 23a41af by default",
-            bool(ISO_RE.match(settle.get("timestamp", ""))) and settle.get("rule_version") == "23a41af" and settle.get("task_id") == TID
+        rec("log entry has timestamp (ISO UTC) and rule version d0a2391 by default",
+            bool(ISO_RE.match(settle.get("timestamp", ""))) and settle.get("rule_version") == "d0a2391" and settle.get("task_id") == TID
             and settle.get("kept") == HA and settle.get("refused") == [HB], {k: settle.get(k) for k in ("timestamp", "rule_version")})
         c, v, _, _ = cli(["verify", "--decision-log", e.log])
         rec("verify accepts the untouched log", c == 0 and v["ok"] and v["holds"] == 1 and v["settles"] == 1 and v["unresolved"] == [])

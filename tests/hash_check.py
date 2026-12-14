@@ -67,7 +67,7 @@
 #   4. COMPATIBILITY: trusted hashes recorded over the body only no longer match. The committed
 #      tests/trusted_hashes.json was empty ({"trusted_hashes": {}}), so nothing is invalidated.
 #
-# REVISION 2026-12-14 (b): RELEASE COMMAND (settle a conflict hold; built on 23a41af)
+# REVISION 2026-12-14 (b): RELEASE COMMAND (settle a conflict hold; built on d0a2391)
 #   python3 hash_check.py release "TASK_ID" (--keep MESSAGE_SHA256 | --reject-both)
 #                          --state STATE [--decision-log LOG] [--rule-version SHA7] [--now EPOCH]
 #   * Only for a task ID whose copies are held and FLAGGED_FOR_RICHARD (state["conflicts"]).
@@ -254,7 +254,7 @@ EXIT_RELEASE_REFUSED = 4   # release command declined (state and log untouched)
 EXIT_VERIFY_FAILED = 5     # decision log failed verification (verify) / read refused to serve (read)
 # Commit (7-char short hash) of the rule version in force; written into every decision log entry.
 # Bump when the rules change (override per call with: release ... --rule-version SHA7).
-RULE_VERSION = "23a41af"
+RULE_VERSION = "d0a2391"
 
 # Added 2026-12-14: flag carried on HELD results (and in state["conflicts"]) when one task ID has
 # copies with different whole-message hashes. Not a status; exit code stays that of HELD (1).
