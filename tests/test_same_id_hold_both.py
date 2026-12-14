@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
 # Usage: python tests/test_same_id_hold_both.py      (exit 0 = PASS, non-zero = FAIL)
-"""Rule-five test: same task ID, different payload -> hold BOTH, flag Richard,
-hash match is recommend-only, no sender confirmation.
+"""Rule-five test: same task ID, different payload -> hold BOTH, flag Richard (privately),
+hash match is recommend-only, no sender confirmation, nothing pending visible downstream.
 
-Drives tests/hash_check.py through its CLI (subprocess) with a temp ledger and
-temp state file; never reads or writes repo data files. Standard library only.
+Drives tests/hash_check.py through its CLI (subprocess) with a temp ledger, temp state file and
+temp decision log; never reads or writes repo data files. Standard library only.
 
-Cases: different TEXT, different COMMIT (identical text). Each is run with both
-arrival orders (A then B, B then A) and with no trusted hash / the hash of A /
-the hash of B in the ledger. After both copies arrived, both are checked again
-(inside the settle window) so each copy's own result is seen.
+Cases: different TEXT, different COMMIT (identical text). Each is run with both arrival orders
+(A then B, B then A) and with no trusted hash / the hash of A / the hash of B in the ledger. After
+both copies arrived, both are checked again (inside the settle window) so each copy's own public
+output is seen. The flag is read through the PRIVATE view ("release status"), never from the public
+check output.
 
 Pass only if ALL hold (per scenario and order unless noted):
   (a) neither copy is ever ACCEPTED (any run), both end HELD, state["accepted"] is empty
-  (b) both copies are flagged: result flag == FLAGGED_FOR_RICHARD and
-      needs_decision == "Richard", and state["conflicts"][ID] says the same and lists both hashes
-  (c) the copy whose hash matches the trusted hash is only RECOMMENDED: recommended == that
-      hash, recommended_applied is false, this_copy_recommended is true for that copy only
-      (no recommendation when no trusted hash)
-  (d) no sender confirmation is asked for (no "confirm" anywhere in the tool's output/state)
+  (b) the PRIVATE status view shows the unresolved hold flagged for Richard (FLAGGED_FOR_RICHARD,
+      needs_decision "Richard", both hashes), while every PUBLIC output (check results, public read)
+      shows nothing pending: no flag, no Richard, no recommendation, no conflict, empty read feed,
+      and a conflicted copy's public output equals that of an ordinary not-yet-delivered message
+  (c) the private view shows the trusted-hash copy only RECOMMENDED (recommended == that hash,
+      recommended_applied false; no recommendation without a trusted hash); nothing is accepted
+  (d) no sender confirmation is asked for (no "confirm" anywhere in output, state or log)
   (e) per case: "hash_check.py hash" gives different hashes for the two copies (commit-only
       differences included) and equals SHA-256 of header line + LF + body
-  (f) the final observable result is identical in both arrival orders
-The old behaviour (second copy held while the first stands, or one payload accepted
-outright, or a body-only hash that cannot see a commit change) fails (a), (b), (c) or (e).
+  (f) the final observable result (public and private) is identical in both arrival orders
+The old behaviour (second copy held while the first stands, one payload accepted outright, a
+body-only hash blind to the commit, or a flag leaking into the public output) fails (a)-(e).
 The checks assert what hash_check.py actually emits; they are not loosened to fit it.
 """
 import hashlib
@@ -40,6 +42,7 @@ T0 = 1_000_000.0
 TASK_ID = "#77"
 FLAG = "FLAGGED_FOR_RICHARD"
 CONFIRM_RE = re.compile(r"confirm", re.I)
+LEAK_RE = re.compile(r"FLAGGED_FOR_RICHARD|needs_decision|richard|recommend|conflict|tiebreak|flag\b", re.I)
 
 
 def msg(commit, body):
@@ -70,6 +73,7 @@ def run_order(ma, mb, trust_hash, order, tmp):
         with open(files[k], "wb") as fh:
             fh.write(data)
     ledger, state = os.path.join(d, "ledger.json"), os.path.join(d, "state.json")
+    log = os.path.join(d, "decisions.jsonl")
     with open(ledger, "w") as fh:
         json.dump({"trusted_hashes": {} if trust_hash is None else {TASK_ID: trust_hash}}, fh)
     runs = []
@@ -77,12 +81,29 @@ def run_order(ma, mb, trust_hash, order, tmp):
     for i, which in enumerate(list(order) + list(order)):
         code, res, out, err = run_cli(
             ["check", files[which], "--ledger", ledger, "--ledger-trust", "disk",
-             "--state", state, "--now", str(T0 + i), "--timeout", "30"], d)
+             "--state", state, "--decision-log", log, "--now", str(T0 + i), "--timeout", "30"], d)
         runs.append({"which": which, "code": code, "res": res or {}, "out": out, "err": err,
                      "phase": "arrival" if i < len(order) else "recheck"})
     with open(state) as fh:
         st = json.load(fh)
-    return runs, st
+    pcode, pres, pout, perr = run_cli(["release", "status", TASK_ID, "--state", state], d)
+    rcode, rres, rout, rerr = run_cli(["read", "--decision-log", log], d)
+    vcode, vres, vout, verr = run_cli(["verify", "--decision-log", log], d)
+    return {"runs": runs, "state": st, "private": pres or {}, "read": rres, "read_code": rcode,
+            "verify": vres or {}, "verify_code": vcode, "texts": [pout + perr, rout + rerr, vout + verr],
+            "log_text": open(log).read() if os.path.exists(log) else "", "dir": d, "files": files}
+
+
+def lone_public(m, which_elapsed, tmp):
+    """Public output of an ordinary lone message (no trusted hash) checked after which_elapsed seconds."""
+    d = tempfile.mkdtemp(prefix="lone_", dir=tmp)
+    f, led, st = (os.path.join(d, x) for x in ("m.msg", "l.json", "s.json"))
+    open(f, "wb").write(m)
+    json.dump({"trusted_hashes": {}}, open(led, "w"))
+    common = ["--ledger", led, "--ledger-trust", "disk", "--state", st, "--timeout", "30"]
+    run_cli(["check", f, "--now", str(T0)] + common, d)
+    _, res, _, _ = run_cli(["check", f, "--now", str(T0 + which_elapsed)] + common, d)
+    return res
 
 
 def main():
@@ -106,8 +127,8 @@ def main():
         for cname, ma, mb in cases:
             ha, hb = expected_hash(ma), expected_hash(mb)
             name = {ha: "A", hb: "B"}
+            msgs = {"A": ma, "B": mb}
             print("\n##### case: %s   (A=%s  B=%s)" % (cname, ha[:12], hb[:12]))
-            # (e) hash command
             got = []
             for k, m in (("A", ma), ("B", mb)):
                 f = os.path.join(tmp, "h_%s_%s.msg" % (cname.replace(" ", "_"), k))
@@ -123,48 +144,62 @@ def main():
                 print("\n== %s ==" % title)
                 finals = {}
                 for order in ("AB", "BA"):
-                    runs, st = run_order(ma, mb, thash, order, tmp)
+                    o = run_order(ma, mb, thash, order, tmp)
+                    runs, st, priv = o["runs"], o["state"], o["private"]
                     tag = "%s | order %s" % (title, order)
                     statuses = [(r["which"], r["phase"], r["res"].get("status", "NO_JSON(exit %s)" % r["code"])) for r in runs]
                     print(" order %s: %s" % (order, statuses))
                     rech = {r["which"]: r["res"] for r in runs if r["phase"] == "recheck"}
-                    conf = st.get("conflicts", {}).get(TASK_ID, {})
                     # (a)
                     never_acc = all(s != "ACCEPTED" for _, _, s in statuses)
                     both_held = all(rech.get(k, {}).get("status") == "HELD" for k in "AB")
                     rec("%s | (a) neither ever ACCEPTED, both end HELD, nothing in state['accepted']" % tag,
                         never_acc and both_held and not st.get("accepted"),
                         "statuses=%s accepted_in_state=%s" % (statuses, st.get("accepted")))
-                    # (b)
-                    flagged = all(rech.get(k, {}).get("flag") == FLAG and rech.get(k, {}).get("needs_decision") == "Richard"
-                                  for k in "AB")
-                    state_flag = (conf.get("flag") == FLAG and conf.get("needs_decision") == "Richard"
-                                  and sorted(conf.get("hashes", [])) == sorted([ha, hb]))
-                    rec("%s | (b) both copies flagged for Richard in output and state" % tag, flagged and state_flag,
-                        "output flags=%s state conflict=%s" % ({k: rech.get(k, {}).get("flag") for k in "AB"},
-                                                                {k: conf.get(k) for k in ("flag", "needs_decision")} or None))
-                    # (c)
+                    # (b) private view shows the flag; every public output shows nothing pending
+                    priv_ok = (priv.get("state") == "HOLD_PENDING_DECISION" and priv.get("flag") == FLAG
+                               and priv.get("needs_decision") == "Richard"
+                               and sorted(priv.get("hashes", [])) == sorted([ha, hb]))
+                    rec("%s | (b1) private status shows the hold flagged for Richard (both hashes)" % tag, priv_ok,
+                        "private=%s" % ({k: priv.get(k) for k in ("state", "flag", "needs_decision")}))
+                    public_blobs = [r["out"] + r["err"] for r in runs] + [json.dumps(o["read"])]
+                    leaks = [m.group(0) for b in public_blobs for m in LEAK_RE.finditer(b)]
+                    public_clean = (not leaks and o["read"] == {"records": [], "last": 0} and o["read_code"] == 0)
+                    rec("%s | (b2) public check output and public read show nothing pending" % tag, public_clean,
+                        "leaked terms=%s read=%s" % (sorted(set(leaks)) or "none", o["read"]))
+                    same_as_lone = True
+                    for r in runs:
+                        if r["phase"] != "recheck":
+                            continue
+                        ref = lone_public(msgs[r["which"]], 2, tmp)
+                        a_, b_ = dict(r["res"]), dict(ref or {})
+                        a_.pop("ledger", None); b_.pop("ledger", None)
+                        same_as_lone = same_as_lone and a_ == b_
+                    rec("%s | (b3) conflicted copy's public output equals an ordinary not-yet-delivered message" % tag,
+                        same_as_lone, "compared with a lone held copy checked at the same elapsed time")
+                    # (c) recommend-only, visible privately
                     want = thash
-                    c_ok = (conf.get("recommended") == want and conf.get("recommended_applied") is False
-                            and all(rech.get(k, {}).get("recommended") == want
-                                    and rech.get(k, {}).get("recommended_applied") is False for k in "AB")
-                            and all(rech.get(k, {}).get("this_copy_recommended") is (want == h)
-                                    for k, h in (("A", ha), ("B", hb))))
-                    rec("%s | (c) hash match only RECOMMENDED (%s), never applied" % (tag, name.get(want, "none")), c_ok,
-                        "recommended=%s applied=%s per-copy=%s" % (
-                            name.get(conf.get("recommended"), conf.get("recommended")), conf.get("recommended_applied"),
-                            {k: rech.get(k, {}).get("this_copy_recommended") for k in "AB"}))
+                    c_ok = (priv.get("recommended") == want and priv.get("recommended_applied") is False
+                            and not st.get("accepted"))
+                    rec("%s | (c) hash match only RECOMMENDED (%s) in the private view, never applied" % (tag, name.get(want, "none")), c_ok,
+                        "recommended=%s applied=%s" % (name.get(priv.get("recommended"), priv.get("recommended")),
+                                                       priv.get("recommended_applied")))
                     # (d)
-                    blob = "\n".join([r["out"] + r["err"] for r in runs] + [json.dumps(st)])
+                    blob = "\n".join([r["out"] + r["err"] for r in runs] + o["texts"] + [json.dumps(st), o["log_text"]])
                     blob = re.sub(re.escape(tmp) + r"\S*", "", blob)
                     n = len(CONFIRM_RE.findall(blob))
                     rec("%s | (d) no sender confirmation asked" % tag, n == 0, "mentions of 'confirm': %d" % n)
-                    finals[order] = {"statuses": {k: rech.get(k, {}).get("status") for k in "AB"},
-                                     "flags": {k: rech.get(k, {}).get("flag") for k in "AB"},
-                                     "conflict": conf, "held": sorted(st.get("held", {}).get(TASK_ID, {})),
+                    # decision log: hold line journaled, chain verifies
+                    rec("%s | (g) decision log has exactly one hold line and verifies" % tag,
+                        o["verify_code"] == 0 and o["verify"].get("holds") == 1 and o["verify"].get("settles") == 0
+                        and o["verify"].get("unresolved") == [TASK_ID],
+                        "verify=%s" % {k: o["verify"].get(k) for k in ("ok", "lines", "holds", "settles", "unresolved")})
+                    finals[order] = {"public": {k: {kk: vv for kk, vv in v.items() if kk != "ledger"} for k, v in rech.items()},
+                                     "private": priv, "held": sorted(st.get("held", {}).get(TASK_ID, {})),
                                      "accepted": st.get("accepted")}
                 rec("%s | (f) identical outcome in both arrival orders" % title, finals["AB"] == finals["BA"],
-                    "AB=%s BA=%s" % (finals["AB"]["statuses"], finals["BA"]["statuses"])
+                    "AB=%s BA=%s" % ({k: v.get("status") for k, v in finals["AB"]["public"].items()},
+                                     {k: v.get("status") for k, v in finals["BA"]["public"].items()})
                     if finals["AB"] == finals["BA"] else "AB=%s BA=%s" % (finals["AB"], finals["BA"]))
 
     failed = [label for label, ok in results if not ok]
