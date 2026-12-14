@@ -1,0 +1,34 @@
+DESIGN TEST: Duplicate Delivery Under Concurrent Senders
+
+Starting state:
+- Inbox is empty. Delivery log is empty (append-only record of each delivery to the recipient).
+- Two workers, W1 and W2, both hold the same report: report_id=R-2, body="Omega final", status=pending, receipt=null.
+- Both reports are saved durably before any send.
+
+Fault condition:
+- No locking on the send path. Both workers may read pending, both may fire, both may receive an ACK.
+
+Steps:
+1. Start both workers simultaneously with the same storage.
+2. Let both attempt to send R-2 concurrently.
+3. Capture both requests and both responses.
+4. Wait until both workers and any delivery queue are idle, with a fixed timeout.
+5. Inspect the inbox, the delivery log, and both worker records.
+
+Expected inbox records:
+- Exactly one report: R-2, "Omega final", receipt=X, status=final.
+- No second report, no duplicate body.
+
+Expected delivery log:
+- Exactly one delivery of R-2.
+
+Expected response to the second sender:
+- The original receipt X, not a new receipt ID.
+
+Expected worker records:
+- W1: R-2, "Omega final", acknowledged, X.
+- W2: R-2, "Omega final", acknowledged, X.
+
+Pass only if every expected result holds. A second report, a second delivery, a new receipt ID, a missing receipt, or either worker stuck in pending is a fail. A timeout is also a fail.
+
+Result: not run. To judge it, the before-and-after records, the delivery log, and both captured sends are required.
