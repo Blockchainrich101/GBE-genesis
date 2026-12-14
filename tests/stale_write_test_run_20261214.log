@@ -1,0 +1,190 @@
+######## run 1 of 5 ########
+2026-12-14T11:29:14.475065-06:00 GBE stale-write refusal test start run_id=20261214T112914.475022-p98321 parent pid=98321 python 3.13.5
+2026-12-14T11:29:14.475112-06:00 structured log (append-only): /workspace/gbe/stale_write_log.jsonl
+2026-12-14T11:29:14.475379-06:00 work dir: /tmp/gbe-stale-write-hl0tsbn2
+2026-12-14T11:29:14.476510-06:00 created /tmp/gbe-stale-write-hl0tsbn2/target.txt at version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.477134-06:00 spawned writer A pid=98322 and writer B pid=98323 (both will read, then block on stdin)
+2026-12-14T11:29:14.510248-06:00 [A pid=98322] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.520841-06:00 [B pid=98323] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.521260-06:00 parent received read signals: A read version 1, B read version 1 (neither has written yet)
+2026-12-14T11:29:14.521331-06:00 [B pid=98323] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.523751-06:00 [B pid=98323] lock acquired 2026-12-14T11:29:14.521400-06:00; CAS under lock: claimed=1 current=1 sha256_before=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.523822-06:00 [B pid=98323] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.524620-06:00 [B pid=98323] ACCEPTED: version 1 -> 2 sha256_after=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.526607-06:00 [B pid=98323] lock released 2026-12-14T11:29:14.524653-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.535623-06:00 writer B exit code=0; file after B: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979; equals expected B bytes=True
+2026-12-14T11:29:14.535661-06:00 file SHA-256 before A's attempt: cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.535723-06:00 [A pid=98322] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.537646-06:00 [A pid=98322] lock acquired 2026-12-14T11:29:14.535768-06:00; CAS under lock: claimed=1 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.537699-06:00 [A pid=98322] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.537706-06:00 [A pid=98322] REFUSED: reason=version mismatch; claimed version 1 but file is at version 2; file untouched
+2026-12-14T11:29:14.539305-06:00 [A pid=98322] lock released 2026-12-14T11:29:14.537716-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.546656-06:00 writer A exit code=3 (3 means REFUSED, 0 means ACCEPTED)
+2026-12-14T11:29:14.546682-06:00 file SHA-256 after A's attempt:  cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.546698-06:00 file after A equals B's version-2 bytes (byte-identical)=True; A's content present=False; file version=2
+2026-12-14T11:29:14.546715-06:00 SHA-256 before == after A's attempt: True
+2026-12-14T11:29:14.546723-06:00 temp files (.cas-*) left in work dir after A's attempt: []
+2026-12-14T11:29:14.546730-06:00 work dir listing: ['target.txt', 'target.txt.lock']
+2026-12-14T11:29:14.546747-06:00 --- control: writer C reads current version and writes claiming it ---
+2026-12-14T11:29:14.547421-06:00 spawned control writer C pid=98328
+2026-12-14T11:29:14.589986-06:00 [C pid=98328] READ file: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.592204-06:00 [C pid=98328] lock acquired 2026-12-14T11:29:14.590078-06:00; CAS under lock: claimed=2 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.592276-06:00 [C pid=98328] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.593074-06:00 [C pid=98328] ACCEPTED: version 2 -> 3 sha256_after=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2
+2026-12-14T11:29:14.594920-06:00 [C pid=98328] lock released 2026-12-14T11:29:14.593102-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.603738-06:00 writer C exit code=0; file equals expected C version-3 bytes=True; sha256=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2; temp files left=[]
+2026-12-14T11:29:14.604205-06:00 PIDs: parent=98321 A=98322 B=98323 C=98328
+2026-12-14T11:29:14.604417-06:00 run finished (no verdict declared by script)
+exit_code=0
+######## run 2 of 5 ########
+2026-12-14T11:29:14.654067-06:00 GBE stale-write refusal test start run_id=20261214T112914.654023-p98331 parent pid=98331 python 3.13.5
+2026-12-14T11:29:14.654118-06:00 structured log (append-only): /workspace/gbe/stale_write_log.jsonl
+2026-12-14T11:29:14.654425-06:00 work dir: /tmp/gbe-stale-write-8rzdqpdm
+2026-12-14T11:29:14.655197-06:00 created /tmp/gbe-stale-write-8rzdqpdm/target.txt at version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.655926-06:00 spawned writer A pid=98332 and writer B pid=98333 (both will read, then block on stdin)
+2026-12-14T11:29:14.692132-06:00 [A pid=98332] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.688703-06:00 [B pid=98333] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.692540-06:00 parent received read signals: A read version 1, B read version 1 (neither has written yet)
+2026-12-14T11:29:14.692634-06:00 [B pid=98333] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.694905-06:00 [B pid=98333] lock acquired 2026-12-14T11:29:14.692752-06:00; CAS under lock: claimed=1 current=1 sha256_before=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.694992-06:00 [B pid=98333] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.698766-06:00 [B pid=98333] ACCEPTED: version 1 -> 2 sha256_after=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.700431-06:00 [B pid=98333] lock released 2026-12-14T11:29:14.698816-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.709494-06:00 writer B exit code=0; file after B: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979; equals expected B bytes=True
+2026-12-14T11:29:14.709515-06:00 file SHA-256 before A's attempt: cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.709625-06:00 [A pid=98332] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.711770-06:00 [A pid=98332] lock acquired 2026-12-14T11:29:14.709699-06:00; CAS under lock: claimed=1 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.711838-06:00 [A pid=98332] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.711846-06:00 [A pid=98332] REFUSED: reason=version mismatch; claimed version 1 but file is at version 2; file untouched
+2026-12-14T11:29:14.713941-06:00 [A pid=98332] lock released 2026-12-14T11:29:14.711855-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.722351-06:00 writer A exit code=3 (3 means REFUSED, 0 means ACCEPTED)
+2026-12-14T11:29:14.722373-06:00 file SHA-256 after A's attempt:  cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.722379-06:00 file after A equals B's version-2 bytes (byte-identical)=True; A's content present=False; file version=2
+2026-12-14T11:29:14.722393-06:00 SHA-256 before == after A's attempt: True
+2026-12-14T11:29:14.722405-06:00 temp files (.cas-*) left in work dir after A's attempt: []
+2026-12-14T11:29:14.722418-06:00 work dir listing: ['target.txt', 'target.txt.lock']
+2026-12-14T11:29:14.722431-06:00 --- control: writer C reads current version and writes claiming it ---
+2026-12-14T11:29:14.722759-06:00 spawned control writer C pid=98341
+2026-12-14T11:29:14.755741-06:00 [C pid=98341] READ file: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.757767-06:00 [C pid=98341] lock acquired 2026-12-14T11:29:14.755810-06:00; CAS under lock: claimed=2 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.757824-06:00 [C pid=98341] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.758609-06:00 [C pid=98341] ACCEPTED: version 2 -> 3 sha256_after=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2
+2026-12-14T11:29:14.760291-06:00 [C pid=98341] lock released 2026-12-14T11:29:14.758631-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.767000-06:00 writer C exit code=0; file equals expected C version-3 bytes=True; sha256=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2; temp files left=[]
+2026-12-14T11:29:14.767298-06:00 PIDs: parent=98331 A=98332 B=98333 C=98341
+2026-12-14T11:29:14.767478-06:00 run finished (no verdict declared by script)
+exit_code=0
+######## run 3 of 5 ########
+2026-12-14T11:29:14.805850-06:00 GBE stale-write refusal test start run_id=20261214T112914.805816-p98344 parent pid=98344 python 3.13.5
+2026-12-14T11:29:14.805890-06:00 structured log (append-only): /workspace/gbe/stale_write_log.jsonl
+2026-12-14T11:29:14.806137-06:00 work dir: /tmp/gbe-stale-write-jcae73g3
+2026-12-14T11:29:14.806859-06:00 created /tmp/gbe-stale-write-jcae73g3/target.txt at version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.807410-06:00 spawned writer A pid=98345 and writer B pid=98346 (both will read, then block on stdin)
+2026-12-14T11:29:14.839956-06:00 [A pid=98345] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.839325-06:00 [B pid=98346] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.840308-06:00 parent received read signals: A read version 1, B read version 1 (neither has written yet)
+2026-12-14T11:29:14.840362-06:00 [B pid=98346] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.842450-06:00 [B pid=98346] lock acquired 2026-12-14T11:29:14.840409-06:00; CAS under lock: claimed=1 current=1 sha256_before=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.842500-06:00 [B pid=98346] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.843254-06:00 [B pid=98346] ACCEPTED: version 1 -> 2 sha256_after=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.845064-06:00 [B pid=98346] lock released 2026-12-14T11:29:14.843279-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.852268-06:00 writer B exit code=0; file after B: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979; equals expected B bytes=True
+2026-12-14T11:29:14.852297-06:00 file SHA-256 before A's attempt: cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.852338-06:00 [A pid=98345] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.854201-06:00 [A pid=98345] lock acquired 2026-12-14T11:29:14.852374-06:00; CAS under lock: claimed=1 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.854252-06:00 [A pid=98345] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.854261-06:00 [A pid=98345] REFUSED: reason=version mismatch; claimed version 1 but file is at version 2; file untouched
+2026-12-14T11:29:14.855864-06:00 [A pid=98345] lock released 2026-12-14T11:29:14.854269-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.863153-06:00 writer A exit code=3 (3 means REFUSED, 0 means ACCEPTED)
+2026-12-14T11:29:14.863166-06:00 file SHA-256 after A's attempt:  cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.863170-06:00 file after A equals B's version-2 bytes (byte-identical)=True; A's content present=False; file version=2
+2026-12-14T11:29:14.863182-06:00 SHA-256 before == after A's attempt: True
+2026-12-14T11:29:14.863191-06:00 temp files (.cas-*) left in work dir after A's attempt: []
+2026-12-14T11:29:14.863195-06:00 work dir listing: ['target.txt', 'target.txt.lock']
+2026-12-14T11:29:14.863210-06:00 --- control: writer C reads current version and writes claiming it ---
+2026-12-14T11:29:14.863509-06:00 spawned control writer C pid=98351
+2026-12-14T11:29:14.894832-06:00 [C pid=98351] READ file: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.896441-06:00 [C pid=98351] lock acquired 2026-12-14T11:29:14.894899-06:00; CAS under lock: claimed=2 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.896492-06:00 [C pid=98351] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.897175-06:00 [C pid=98351] ACCEPTED: version 2 -> 3 sha256_after=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2
+2026-12-14T11:29:14.899019-06:00 [C pid=98351] lock released 2026-12-14T11:29:14.897195-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.906087-06:00 writer C exit code=0; file equals expected C version-3 bytes=True; sha256=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2; temp files left=[]
+2026-12-14T11:29:14.906408-06:00 PIDs: parent=98344 A=98345 B=98346 C=98351
+2026-12-14T11:29:14.906609-06:00 run finished (no verdict declared by script)
+exit_code=0
+######## run 4 of 5 ########
+2026-12-14T11:29:14.947078-06:00 GBE stale-write refusal test start run_id=20261214T112914.947046-p98354 parent pid=98354 python 3.13.5
+2026-12-14T11:29:14.947116-06:00 structured log (append-only): /workspace/gbe/stale_write_log.jsonl
+2026-12-14T11:29:14.947333-06:00 work dir: /tmp/gbe-stale-write-q53i5ngl
+2026-12-14T11:29:14.948017-06:00 created /tmp/gbe-stale-write-q53i5ngl/target.txt at version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.948511-06:00 spawned writer A pid=98363 and writer B pid=98364 (both will read, then block on stdin)
+2026-12-14T11:29:14.981857-06:00 [A pid=98363] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.982127-06:00 [B pid=98364] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.982579-06:00 parent received read signals: A read version 1, B read version 1 (neither has written yet)
+2026-12-14T11:29:14.982627-06:00 [B pid=98364] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.984786-06:00 [B pid=98364] lock acquired 2026-12-14T11:29:14.982727-06:00; CAS under lock: claimed=1 current=1 sha256_before=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:14.984844-06:00 [B pid=98364] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.985450-06:00 [B pid=98364] ACCEPTED: version 1 -> 2 sha256_after=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.987719-06:00 [B pid=98364] lock released 2026-12-14T11:29:14.985472-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:14.994793-06:00 writer B exit code=0; file after B: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979; equals expected B bytes=True
+2026-12-14T11:29:14.994825-06:00 file SHA-256 before A's attempt: cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.994870-06:00 [A pid=98363] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:14.996640-06:00 [A pid=98363] lock acquired 2026-12-14T11:29:14.994911-06:00; CAS under lock: claimed=1 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:14.996685-06:00 [A pid=98363] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:14.996691-06:00 [A pid=98363] REFUSED: reason=version mismatch; claimed version 1 but file is at version 2; file untouched
+2026-12-14T11:29:14.998361-06:00 [A pid=98363] lock released 2026-12-14T11:29:14.996699-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:15.006029-06:00 writer A exit code=3 (3 means REFUSED, 0 means ACCEPTED)
+2026-12-14T11:29:15.006048-06:00 file SHA-256 after A's attempt:  cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.006054-06:00 file after A equals B's version-2 bytes (byte-identical)=True; A's content present=False; file version=2
+2026-12-14T11:29:15.006067-06:00 SHA-256 before == after A's attempt: True
+2026-12-14T11:29:15.006078-06:00 temp files (.cas-*) left in work dir after A's attempt: []
+2026-12-14T11:29:15.006083-06:00 work dir listing: ['target.txt', 'target.txt.lock']
+2026-12-14T11:29:15.006096-06:00 --- control: writer C reads current version and writes claiming it ---
+2026-12-14T11:29:15.006366-06:00 spawned control writer C pid=98369
+2026-12-14T11:29:15.038261-06:00 [C pid=98369] READ file: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.040233-06:00 [C pid=98369] lock acquired 2026-12-14T11:29:15.038328-06:00; CAS under lock: claimed=2 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.040285-06:00 [C pid=98369] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:15.041235-06:00 [C pid=98369] ACCEPTED: version 2 -> 3 sha256_after=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2
+2026-12-14T11:29:15.043121-06:00 [C pid=98369] lock released 2026-12-14T11:29:15.041256-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:15.049998-06:00 writer C exit code=0; file equals expected C version-3 bytes=True; sha256=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2; temp files left=[]
+2026-12-14T11:29:15.050308-06:00 PIDs: parent=98354 A=98363 B=98364 C=98369
+2026-12-14T11:29:15.050486-06:00 run finished (no verdict declared by script)
+exit_code=0
+######## run 5 of 5 ########
+2026-12-14T11:29:15.095790-06:00 GBE stale-write refusal test start run_id=20261214T112915.095746-p98372 parent pid=98372 python 3.13.5
+2026-12-14T11:29:15.095842-06:00 structured log (append-only): /workspace/gbe/stale_write_log.jsonl
+2026-12-14T11:29:15.096100-06:00 work dir: /tmp/gbe-stale-write-2lzwjkbc
+2026-12-14T11:29:15.096760-06:00 created /tmp/gbe-stale-write-2lzwjkbc/target.txt at version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:15.097378-06:00 spawned writer A pid=98373 and writer B pid=98374 (both will read, then block on stdin)
+2026-12-14T11:29:15.129409-06:00 [A pid=98373] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:15.132011-06:00 [B pid=98374] READ file: version 1 sha256=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:15.132318-06:00 parent received read signals: A read version 1, B read version 1 (neither has written yet)
+2026-12-14T11:29:15.132361-06:00 [B pid=98374] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:15.134581-06:00 [B pid=98374] lock acquired 2026-12-14T11:29:15.132410-06:00; CAS under lock: claimed=1 current=1 sha256_before=97c88fb23bb0cf55a3f462c83cd2014a43ea990b15c63937f7fe8a75822112e2
+2026-12-14T11:29:15.134627-06:00 [B pid=98374] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:15.135311-06:00 [B pid=98374] ACCEPTED: version 1 -> 2 sha256_after=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.137109-06:00 [B pid=98374] lock released 2026-12-14T11:29:15.135364-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:15.145203-06:00 writer B exit code=0; file after B: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979; equals expected B bytes=True
+2026-12-14T11:29:15.145233-06:00 file SHA-256 before A's attempt: cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.145272-06:00 [A pid=98373] released by parent; attempting CAS claimed=1
+2026-12-14T11:29:15.147307-06:00 [A pid=98373] lock acquired 2026-12-14T11:29:15.145300-06:00; CAS under lock: claimed=1 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.147360-06:00 [A pid=98373] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:15.147367-06:00 [A pid=98373] REFUSED: reason=version mismatch; claimed version 1 but file is at version 2; file untouched
+2026-12-14T11:29:15.149072-06:00 [A pid=98373] lock released 2026-12-14T11:29:15.147375-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:15.156333-06:00 writer A exit code=3 (3 means REFUSED, 0 means ACCEPTED)
+2026-12-14T11:29:15.156359-06:00 file SHA-256 after A's attempt:  cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.156369-06:00 file after A equals B's version-2 bytes (byte-identical)=True; A's content present=False; file version=2
+2026-12-14T11:29:15.156387-06:00 SHA-256 before == after A's attempt: True
+2026-12-14T11:29:15.156401-06:00 temp files (.cas-*) left in work dir after A's attempt: []
+2026-12-14T11:29:15.156409-06:00 work dir listing: ['target.txt', 'target.txt.lock']
+2026-12-14T11:29:15.156427-06:00 --- control: writer C reads current version and writes claiming it ---
+2026-12-14T11:29:15.156786-06:00 spawned control writer C pid=98379
+2026-12-14T11:29:15.194090-06:00 [C pid=98379] READ file: version 2 sha256=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.196065-06:00 [C pid=98379] lock acquired 2026-12-14T11:29:15.194161-06:00; CAS under lock: claimed=2 current=2 sha256_before=cd7b5d114daa5614f805798612d156cc216f88de3d48657e438bd059384a6979
+2026-12-14T11:29:15.196124-06:00 [C pid=98379] probe lock attempt while held: blocked (BlockingIOError errno 11: Resource temporarily unavailable)
+2026-12-14T11:29:15.196887-06:00 [C pid=98379] ACCEPTED: version 2 -> 3 sha256_after=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2
+2026-12-14T11:29:15.198705-06:00 [C pid=98379] lock released 2026-12-14T11:29:15.196937-06:00; probe lock attempt after release: acquired (lock was NOT held by anyone else)
+2026-12-14T11:29:15.205175-06:00 writer C exit code=0; file equals expected C version-3 bytes=True; sha256=f2e93267348dcd932f9e5283b4db29286378f4f4cbe889cd88aa836a26d4c5e2; temp files left=[]
+2026-12-14T11:29:15.205483-06:00 PIDs: parent=98372 A=98373 B=98374 C=98379
+2026-12-14T11:29:15.205663-06:00 run finished (no verdict declared by script)
+exit_code=0
