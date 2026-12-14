@@ -1,0 +1,3 @@
+version: 2
+writer: A
+content: A stale update based on the version A read, must not be applied

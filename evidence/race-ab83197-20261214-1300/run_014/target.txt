@@ -1,0 +1,3 @@
+version: 2
+writer: B
+content: B compare-and-swap update written first

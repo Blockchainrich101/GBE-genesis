@@ -1,0 +1,18 @@
+{
+ "run": 21,
+ "spawned_first": "A",
+ "spawn_order": [
+  "A",
+  "B"
+ ],
+ "exit_codes": {
+  "A": 0,
+  "B": 3
+ },
+ "errors": {},
+ "release_perf_ns": {
+  "B": 152010441611600,
+  "A": 152010441636200
+ },
+ "release_skew_us": 24
+}

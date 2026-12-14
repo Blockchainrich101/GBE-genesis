@@ -1,0 +1,105 @@
+demo_writer.py sha256 = c6607eaa04f29242586c6aac581e9ada5dec7115cdc3b6b1475b166b2386b819 (MATCHES expected)
+python = C:\Python311\python.exe | folder = C:\Users\jdsha\GBE-demo\stale-write-ab83197 | runs = 100 | started 2026-12-14T13:00:55-06:00
+run 001 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=916 PASS 
+run 002 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=20 PASS 
+run 003 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1762 PASS 
+run 004 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=28 PASS 
+run 005 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=168 PASS 
+run 006 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=17 PASS ts-order oddity for B
+run 007 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=171 PASS ts-order oddity for A
+run 008 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=89 PASS ts-order oddity for A
+run 009 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=28 PASS ts-order oddity for A; ts-order oddity for B
+run 010 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=28 PASS ts-order oddity for B
+run 011 first=A completed=False acc=None ref=None witness_ok=None probe=[None] None skew_us=None FAIL run did not complete; driver exception JSONDecodeError('Expecting value: line 1 column 1 (char 0)')
+run 012 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=15 PASS ts-order oddity for B
+run 013 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=42 PASS 
+run 014 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=355 PASS ts-order oddity for A
+run 015 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=53 PASS ts-order oddity for A
+run 016 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=375 PASS 
+run 017 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=286 PASS ts-order oddity for A; ts-order oddity for B
+run 018 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=196 PASS ts-order oddity for A
+run 019 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=19 PASS ts-order oddity for B
+run 020 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=715 PASS ts-order oddity for A; ts-order oddity for B
+run 021 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=24 PASS ts-order oddity for A
+run 022 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=77 PASS ts-order oddity for B
+run 023 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1380 PASS ts-order oddity for A
+run 024 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=23 PASS ts-order oddity for A
+run 025 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=279 PASS ts-order oddity for B
+run 026 first=B completed=False acc=? ref=? witness_ok=False probe=[?] ? skew_us=151 FAIL unexpected log shape (6 records)
+run 027 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=154 PASS 
+run 028 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=15 PASS 
+run 029 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=21 PASS 
+run 030 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=362 PASS ts-order oddity for A
+run 031 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=18 PASS ts-order oddity for A; ts-order oddity for B
+run 032 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=159 PASS ts-order oddity for A
+run 033 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=431 PASS ts-order oddity for A
+run 034 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=30 PASS ts-order oddity for B
+run 035 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=36 PASS 
+run 036 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1517 PASS ts-order oddity for A
+run 037 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=759 PASS ts-order oddity for A
+run 038 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=26 PASS ts-order oddity for B
+run 039 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=127 PASS 
+run 040 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=22 PASS 
+run 041 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1370 PASS 
+run 042 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=22 PASS ts-order oddity for A
+run 043 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=17 PASS 
+run 044 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=298 PASS 
+run 045 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=23 PASS 
+run 046 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=36 PASS ts-order oddity for A; ts-order oddity for B
+run 047 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=46 PASS ts-order oddity for B
+run 048 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=44 PASS 
+run 049 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=532 PASS ts-order oddity for B
+run 050 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=131 PASS ts-order oddity for A
+run 051 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=146 PASS 
+run 052 first=B completed=False acc=? ref=? witness_ok=False probe=[?] ? skew_us=16 FAIL unexpected log shape (6 records)
+run 053 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=151 PASS ts-order oddity for A
+run 054 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=34 PASS 
+run 055 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=24 PASS 
+run 056 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=914 PASS ts-order oddity for A
+run 057 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=78 PASS 
+run 058 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=89 PASS ts-order oddity for A; ts-order oddity for B
+run 059 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=72 PASS 
+run 060 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=22 PASS ts-order oddity for A
+run 061 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=23 PASS 
+run 062 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=39 PASS ts-order oddity for A
+run 063 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=51 PASS 
+run 064 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=18 PASS 
+run 065 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=679 PASS ts-order oddity for B
+run 066 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=127 PASS ts-order oddity for B
+run 067 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=76 PASS ts-order oddity for B
+run 068 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=37 PASS 
+run 069 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=24 PASS 
+run 070 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=20 PASS 
+run 071 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=18 PASS 
+run 072 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=233 PASS ts-order oddity for A
+run 073 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=92 PASS ts-order oddity for B
+run 074 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=14 PASS ts-order oddity for A; ts-order oddity for B
+run 075 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=27 PASS ts-order oddity for A; ts-order oddity for B
+run 076 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=53 PASS ts-order oddity for B
+run 077 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=22 PASS 
+run 078 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=787 PASS 
+run 079 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=43 PASS ts-order oddity for A
+run 080 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=571 PASS ts-order oddity for B
+run 081 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=35 PASS 
+run 082 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=251 PASS ts-order oddity for B
+run 083 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=727 PASS ts-order oddity for B
+run 084 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=23 PASS ts-order oddity for B
+run 085 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=2581 PASS ts-order oddity for A
+run 086 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=343 PASS 
+run 087 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=343 PASS ts-order oddity for A; ts-order oddity for B
+run 088 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=189 PASS ts-order oddity for B
+run 089 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=602 PASS 
+run 090 first=B completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=30 PASS ts-order oddity for A
+run 091 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=17 PASS 
+run 092 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=147 PASS ts-order oddity for B
+run 093 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=17 PASS ts-order oddity for A; ts-order oddity for B
+run 094 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=288 PASS ts-order oddity for B
+run 095 first=A completed=False acc=? ref=? witness_ok=False probe=[?] ? skew_us=387 FAIL unexpected log shape (6 records)
+run 096 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1146 PASS ts-order oddity for A
+run 097 first=A completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=24 PASS 
+run 098 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=775 PASS 
+run 099 first=A completed=True acc=A ref=B witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=97 PASS ts-order oddity for A; ts-order oddity for B
+run 100 first=B completed=True acc=B ref=A witness_ok=True probe=[A:blocked | B:blocked] contended skew_us=1520 PASS ts-order oddity for A; ts-order oddity for B
+demo_writer.py sha256 at end = c6607eaa04f29242586c6aac581e9ada5dec7115cdc3b6b1475b166b2386b819 (unchanged)
+SUMMARY requested=100 started=100 completed=96 one_accept_one_refuse=96 failing_among_completed=0 A_won=54 B_won=42 both_accepted=0 both_refused=0 contended=96 probe_not_blocked=0
+VERDICT: FAILURE (completed 96/100 runs; 0 failing runs among completed; shortfall: completed 96/100 runs)
