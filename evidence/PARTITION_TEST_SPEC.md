@@ -63,6 +63,8 @@ The partition test asks one question: does the compare-and-swap gate still refus
 | **Conflict-flagged** | A divergent write that cannot be merged cleanly is held, not applied, and flagged for Richard, following the template rule for same-ID conflicts: hold both, flag Richard, hash match decides, never clock time or arrival order (\`GBE_MASTER_PLAN.md\` section 1, \`tests/task_template.txt\`). The flag is logged with the request ID. |
 | **Silent drop** | A write, held or divergent, that ends with no logged final outcome, or that disappears from the logs or from both sides' state without a record. |
 | **Heal** | The point at which the injected fault is removed and the wire is clean again (section 7). |
+| **Reconciliation ledger** | The per-write table of reconciliation outcomes, one row per held or divergent write (section 7.3). |
+| **Surprise** | An observed reconciliation outcome that falls outside the planned accept/refuse/merge/conflict paths: a result that arrives unpaid for, which the plan did not budget for. |
 
 ---
 
@@ -126,6 +128,30 @@ After reconciliation has finished:
 2. List every held write from both logs, by request ID.
 3. List every divergent write from both logs, by request ID.
 4. For each listed write, find its final outcome and the log record that shows it.
+5. Enter every listed write in the reconciliation ledger (7.3).
+
+### 7.3 Reconciliation ledger
+
+The reconciliation ledger is a per-write table, with one row for each held or divergent write, identified by request ID. It has these columns:
+
+| Column | Holds |
+|---|---|
+| **Request ID** | The write's request ID, linking the row to the log records on both machines. |
+| **Accepted** | Marked when the gate accepted the write. |
+| **Refused** | Marked when the gate refused the write (a stale write). |
+| **Merged cleanly** | Marked when the divergent write merged cleanly. |
+| **Conflict-flagged** | Marked when the divergent write was conflict-flagged. |
+| **Surprise** | Observed outcomes the plan did not budget for (see the rules below). |
+| **Log record** | The log record that shows the outcome. |
+
+Accepted, refused, merged cleanly and conflict-flagged are the planned outcome columns. A write that ends in one of them is marked in that column.
+
+**Surprise column rules:**
+1. **Why it exists.** The surprise column exists precisely because the plan ran out: the four planned paths do not cover every outcome that can be observed after a partition heals. It gives any such outcome a recorded place.
+2. **Observed results only, never design.** The column is filled only by observed results. It has no predefined entries and no expected entries, and nothing is written into it in advance or by design. Before a run it is blank.
+3. **Examined before the verdict.** Any entry written in the surprise column must be examined before the verdict is issued, not after. The examination and its finding are recorded with the row.
+4. **Logged, not dropped.** A surprise is logged, not dropped. Every surprise is written to the ledger and to the log with its request ID. A surprise that is not recorded is a silent drop and fails the test (8.3).
+5. A row with no planned outcome and no surprise entry is unaccounted for, and fails the no-silent-drops rule.
 
 ---
 
@@ -149,13 +175,17 @@ The phase 1 criteria 1 to 6 apply to the runs of the case, plus:
 ### 8.3 Phase 3 (after the partition heals)
 1. **Same final state:** machine 1 and machine 2 hold the same final state (same version, same sha256).
 2. **Every held write accounted for:** each held write ends in a logged, traceable final outcome. None silently vanish.
-3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. Any divergent write with neither outcome fails the test.
-4. Records remain intact through the heal and reconciliation.
+3. **No silent drops of divergent writes:** every divergent write either merged cleanly or is conflict-flagged, and each has a log record showing which. Any divergent write with neither outcome fails the test, unless it is recorded as a surprise in the reconciliation ledger (7.3) and examined before the verdict.
+4. **Reconciliation ledger complete:** every held and divergent write has a row in the reconciliation ledger, and every row has either a planned outcome (accepted, refused, merged cleanly or conflict-flagged) or a logged surprise entry. No row is left without an outcome.
+5. **Surprises examined:** every entry in the surprise column has been examined, and the examination and its finding are recorded.
+6. Records remain intact through the heal and reconciliation.
 
 ### 8.4 Fail-closed verdict
 - The verdict starts as FAILURE.
 - PASS requires every planned run to complete, every pass criterion for the phase to hold, no abort, and the writer and gate files unchanged.
 - A missing result, an unreadable log or an incomplete reconciliation is FAILURE.
+- The verdict cannot be issued while an unexamined surprise entry exists in the reconciliation ledger. Until every surprise entry has been examined and its finding recorded, the verdict stays FAILURE.
+- A surprise that is not logged is a silent drop, and the verdict is FAILURE.
 - The process exits 0 only on PASS, as the fail-closed race driver does.
 - The overall test is PASS only if phases 1, 2a, 2b and 3 each PASS.
 
@@ -179,9 +209,10 @@ Richard judges the final result. The test delivers the files and logs.
 3. Run phase 1 on a clean wire. Judge it (8.1). Lock the baseline if it passes (9).
 4. Run phase 2a (drops). Judge it (8.2).
 5. Run phase 2b (reordering). Judge it (8.2).
-6. Heal the wire (7.1). Reconcile. Run the reconciliation check (7.2). Judge it (8.3).
-7. Record the fail-closed verdict for each phase and overall (8.4).
-8. Save the evidence (section 11).
+6. Heal the wire (7.1). Reconcile. Run the reconciliation check (7.2) and fill the reconciliation ledger (7.3) from observed results only.
+7. Examine every surprise entry in the ledger and record the finding.
+8. Record the fail-closed verdict for each phase and overall (8.4).
+9. Save the evidence (section 11).
 
 ---
 
@@ -195,6 +226,7 @@ For each phase:
 - sha256 of the writer, gate and peer files at the start and end of each phase.
 - The wire-clean confirmation before phase 1 and after the heal.
 - The list of held writes and divergent writes with each one's final outcome.
+- The reconciliation ledger, including any surprise entries and the record of their examination.
 - A \`SHA256SUMS\` file covering every evidence file.
 
 Evidence goes in a new folder under \`evidence/\`. Nothing in \`evidence/race-ab83197-20261214-1300/\` is changed.
