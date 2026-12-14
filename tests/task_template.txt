@@ -14,6 +14,6 @@ Rules:
 - Reviewers return findings, not rewrites.
 - Every relayed message carries this header so stale or duplicate messages get flagged on sight.
 - Start with two instances. Add a third only when it catches what the first two miss.
-- If a task ID arrives again with different text or a different commit, flag it back to the sender and do not apply it until the sender confirms which version stands.
+- Same ID, different payload: hold both, flag Richard, hash match decides. Sender confirmation drops out entirely.
 - Tiebreaker for same-ID conflicts is hash match: the payload whose hash matches the referenced commit wins, and the other is flagged, not applied. Never break the tie by clock time or arrival order.
 - A task line missing any of the five fields is flagged and not acted on.
