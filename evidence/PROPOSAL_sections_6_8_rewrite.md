@@ -6,24 +6,34 @@
 
 ---
 
-## Section 7 (spine) — Dot's cold-read wording
+## Proposed §3.3 — Three outcome definitions
 
-Reconcile every request ID before the merge, only when both sides reach the same verified final state and the merge is logged. Otherwise, preserve both payloads, leave the conflicting write unapplied, and flag it for review. Never force a merge to close the ledger.
+Section 3 retains ACCEPTED for a current-version write committed under lock. These three rows supplement that outcome. Link every decision to its request ID and retain the original payload evidence.
 
-This resolves the contradiction the cold read found between the version-gate rule and the outright-fail rule: the rule is preserve-and-flag, not merge-or-die.
+| Outcome | Required evidence |
+|---|---|
+| REFUSED | Under exclusive lock the claimed version differs from the observed target version. Record both versions, the matching witness and decision IDs, and identical target version and SHA-256 immediately before and after refusal under the same lock. The write remains unapplied. |
+| MERGED CLEANLY | Log the merge with its input request IDs and payload hashes. Verify both machines reached identical final versions and SHA-256 hashes. |
+| CONFLICT FLAGGED | Preserve both retrievable payloads and verify their hashes. Leave the conflicting write unapplied. Log the request ID and flag it for Richard’s review. |
 
-## Certification principle
+**Open wording decision for Richard — “decision held.”** Proposed interpretation: retain the gate decision as evidence. REFUSED is final at the gate. A sender missing a reply keeps the request HELD until reconciliation establishes the decision. A timeout alone cannot establish refusal.
 
-No demonstrated fault, no qualifying pass. A run passes only if every injected fault produced an observable refusal or merge in the log — observable, not just logged.
+## Sections 6 and 8.2 — Prove each planned fault
+
+Before each fault run, record its nonempty plan with event IDs, trigger conditions, affected traffic and expected observations. A run qualifies only if every planned fault actually affects the intended traffic during the measured window. Link each event to request IDs and timestamped observations from the wire or endpoints. Show a dropped transmission, an actual change in delivery order, or the full 30-second interruption with writes attempted on both machines, as applicable. Configuration or an injector acknowledgment alone is insufficient. A missing or unverifiable planned event fails the case. The clean baseline remains fault-free.
+
+List all held writes by request ID for phase 3. The case cannot pass until section 8.3 is satisfied.
+
+## Sections 7 and 8.3 — Reconcile after healing
+
+Reconcile every request ID across both logs. Apply the version rule under lock, never arrival order or clock time. Every held request must have exactly one evidenced final ledger disposition. Keep intermediate gate decisions separately. For a divergent write, a refusal alone does not discharge reconciliation. Require a logged clean merge or a flagged conflict with both payloads preserved. Never force a merge to close the ledger.
+
+Retain the sealed surprise-review procedure and final-state equality checks. Missing evidence, silent discard, partial merge or a default winner fails the case. An unexamined surprise blocks the verdict. All other sealed acceptance criteria remain in force.
 
 ## Evidence correction
 
-The committed race CSV (80373A5) shows 96 completed passes and 4 incomplete runs. This is an evidence gap, not a network fault or stale overwrite. Run 11 has a torn line; runs 26, 52, and 95 each dropped a read record. No fault ever fired. No merge entry anywhere.
+Race CSV 80373a5 records 96 completed passes and four incomplete runs, overall FAILURE. Run 11 contains malformed JSON. Runs 26, 52 and 95 each lack a read record. These defects establish incomplete evidence. They do not establish a network fault, stale overwrite or partition-test result.
 
-## Known gaps (sections 3 and 7 partials)
+## Known gaps and sign-off
 
-Five of nine breaks from the cold read close fully under this wording. Three close partly because they lean on sections 3 and 7. One closes only if section 7 can force merges — under Dot's wording it does not, by design.
-
-## Sign-off
-
-Richard signs off before this proposal is committed as binding text.
+The earlier review reported five findings addressed, three partial and one dependent on forced merging. These counts remain provisional pending a finding-by-finding check. This proposal rejects forced merging. Richard’s approval is required before any binding revision.
