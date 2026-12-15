@@ -124,4 +124,4 @@ Sources: [Google Workspace blog](https://workspace.google.com/blog/product-annou
    - Check branch protection on `main`.
    - Choose what runs the 30-second recheck.
    - Write the first-arrival hold into `task_template.txt`.
-5. **Laptop status.** LAPTOP-OU9T9673 (the HP) has been connected since the 1:00 PM race on 2026-12-14, and tonight's identity and hostname checks ran on it. Whether its desktop copies have today's updates is unverified.
+5. **Laptop status.** On 2026-12-14, identity and hostname checks identified LAPTOP-OU9T9673 as the HP. The connector later reported it awake. Continuous connectivity and the host of the 1:00 PM race remain unverified. Windows sign-in, desktop updates, Python readiness and preflight completion receive no credit from these checks.
